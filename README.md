@@ -6,7 +6,7 @@
 
 ![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-FF7139?logo=firefoxbrowser&logoColor=white)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-3b82f6)
-![Tests](https://img.shields.io/badge/tests-107%20passing-22c55e)
+![Tests](https://img.shields.io/badge/tests-137%20passing-22c55e)
 ![web-ext lint](https://img.shields.io/badge/web--ext%20lint-0%20errors-22c55e)
 ![Data collection](https://img.shields.io/badge/data%20collection-none-22c55e)
 ![License](https://img.shields.io/badge/license-MIT-6b7280)
@@ -168,12 +168,13 @@ Requirements: **Node.js LTS**, npm, Firefox. Everything runs on Windows, macOS a
 
 | Gate | Current state |
 | --- | --- |
-| Unit tests | **107 passing** across 6 suites |
+| Unit tests | **137 passing** across 8 suites |
 | ESLint | **0 errors** |
 | `web-ext lint` | **0 errors**, 2 informational warnings (a `data_collection_permissions` vs. FF128 note; see `AMO-notes.md`) |
 | Build | Clean zip, extension files only |
 
-`npm test` covers the pure libraries (`signatures`, `state`, `redact`, `health`),
+`npm test` covers the pure libraries (`signatures`, `state`, `redact`, `health`,
+`decoders`, `export`),
 a **wiring** suite (manifest and page script loading, i18n key coverage) and a
 **policy** suite (no `innerHTML`, no `eval`, no network APIs). No DOM, no browser,
 no flakiness — the suites run in well under a second.
