@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Tag Inspector",
+    "description": "Extension name (no third-party brand names)"
+  },
+  "extDescription": {
+    "message": "Detect marketing, analytics, and tracking tags locally on any page. Inspect IDs, fired events, consent state, and health warnings.",
+    "description": "Extension description shown in Firefox Add-ons Manager"
+  },
+  "commandOpenPopup": {
+    "message": "Open Tag Inspector popup",
+    "description": "Keyboard shortcut description"
+  }
+}

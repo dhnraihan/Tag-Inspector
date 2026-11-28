@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="extName"></title>
+    <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="theme.css" />
+  </head>
+  <body>
+    <header>
+      <div class="header-row">
+        <div class="header-title">
+          <img src="../icons/icon.svg" alt="" />
+          <span data-i18n="extName"></span>
+        </div>
+        <button id="rescan" class="primary" data-i18n="rescan"></button>
+        <button id="open-options" data-i18n="openOptions"></button>
+      </div>
+      <div id="hostname" class="hostname"></div>
+      <div id="scan-time" class="scan-time"></div>
+      <input
+        id="search"
+        class="search"
+        type="search"
+        data-i18n-attr="placeholder:searchPlaceholder"
+        aria-label="Filter tags"
+      />
+      <div class="chips" role="group" aria-label="Category filter">
+        <button class="chip" data-cat="all" aria-pressed="true" data-i18n="categoryAll"></button>
+        <button class="chip" data-cat="tag-manager" aria-pressed="false" data-i18n="categoryTagManager"></button>
+        <button class="chip" data-cat="analytics" aria-pressed="false" data-i18n="categoryAnalytics"></button>
+        <button class="chip" data-cat="advertising" aria-pressed="false" data-i18n="categoryAdvertising"></button>
+        <button class="chip" data-cat="session-replay" aria-pressed="false" data-i18n="categorySessionReplay"></button>
+      </div>
+    </header>
+
+    <main id="main" role="main">
+      <div id="state-loading" class="empty hidden" data-i18n="loading"></div>
+      <div id="state-restricted" class="restricted hidden" data-i18n="restrictedPage"></div>
+      <div id="state-empty" class="empty hidden" data-i18n="noTags"></div>
+      <div id="tag-list" class="hidden"></div>
+
+      <section id="dataLayer-section" class="section hidden">
+        <summary data-i18n="dataLayer"></summary>
+        <div class="section-body" id="dataLayer-body"></div>
+      </section>
+
+      <section id="consent-section" class="section hidden">
+        <summary data-i18n="consent"></summary>
+        <div class="section-body" id="consent-body"></div>
+      </section>
+
+      <section id="audit-section" class="section hidden">
+        <summary data-i18n="siteAudit"></summary>
+        <div class="section-body" id="audit-body"></div>
+      </section>
+    </main>
+
+    <footer>
+      <button id="audit-toggle" data-i18n="auditMode"></button>
+      <button id="export-btn" data-i18n="export"></button>
+      <div class="spacer"></div>
+      <span class="devtools-hint" data-i18n="devtoolsHint"></span>
+    </footer>
+
+    <div id="export-menu" class="menu hidden" role="menu" aria-label="Export">
+      <button role="menuitem" id="export-json" data-i18n="exportJson"></button>
+      <button role="menuitem" id="export-csv" data-i18n="exportCsv"></button>
+      <button role="menuitem" id="export-md" data-i18n="exportMarkdown"></button>
+      <button role="menuitem" id="copy-ids" data-i18n="copyAllIds"></button>
+      <button role="menuitem" id="export-audit" data-i18n="exportSite"></button>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script src="../lib/signatures.js"></script>
+    <script src="../lib/match.js"></script>
+    <script src="../lib/state.js"></script>
+    <script src="../lib/redact.js"></script>
+    <script src="../lib/export.js"></script>
+    <script src="../lib/i18n.js"></script>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

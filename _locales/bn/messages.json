@@ -1,0 +1,14 @@
+{
+  "extName": {
+    "message": "Tag Inspector",
+    "description": "Extension name (no third-party brand names)"
+  },
+  "extDescription": {
+    "message": "যেকোনো ওয়েবপেজে মার্কেটিং, অ্যানালিটিক্স এবং ট্র্যাকিং ট্যাগ সম্পূর্ণ লোকালি শনাক্ত করুন। আইডি, ফায়ার হওয়া ইভেন্ট এবং হেলথ ওয়ার্নিং দেখুন।",
+    "description": "Extension description shown in Firefox Add-ons Manager (Bangla)"
+  },
+  "commandOpenPopup": {
+    "message": "ট্যাগ ইন্সপেক্টর পপআপ খুলুন",
+    "description": "Keyboard shortcut description (Bangla)"
+  }
+}

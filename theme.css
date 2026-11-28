@@ -1,0 +1,26 @@
+/* Tag Inspector — shared theming. Manual data-theme override lives here;
+   base variables + prefers-color-scheme are in each page's own CSS. */
+
+/* Manual override beats system: when data-theme is set, the page CSS's
+   @media block is neutralized for the opposite mode by attribute selectors
+   (e.g. :root:not([data-theme="light"]) in dark mode). Applying an explicit
+   data-theme="light" on dark system therefore wins because attribute match
+   is more specific than the media-query exclusion. */
+
+:root[data-theme="light"] {
+  --bg: #ffffff;
+  --fg: #0f172a;
+  --muted: #475569;
+  --card: #f8fafc;
+  --border: #cbd5e1;
+  --accent: #0f766e;
+  --accent-fg: #ffffff;
+  --green: #15803d;
+  --green-bg: #dcfce7;
+  --orange: #b45309;
+  --orange-bg: #fef3c7;
+  --red: #b91c1c;
+  --red-bg: #fee2e2;
+  --gray: #374151;
+  --gray-bg: #e5e7eb;
+}
