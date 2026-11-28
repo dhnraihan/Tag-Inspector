@@ -48,25 +48,57 @@ BG.settings = {
 };
 BG.registered = false;
 
+/**
+ * True when the message comes from one of our own pages (popup, options,
+ * devtools, background). Content scripts run in the page origin, and an
+ * extension page opened in a tab also has sender.tab set — so the check is
+ * the URL origin, not the presence of sender.tab.
+ */
+BG.isExtensionSender = function (sender) {
+  if (!sender || typeof sender.url !== "string") return false;
+  try {
+    return sender.url.indexOf(browser.runtime.getURL("")) === 0;
+  } catch (e) {
+    return false;
+  }
+};
+
 /* ------------------------------------------------------------------ */
 /* Serialized storage access                                          */
 /* ------------------------------------------------------------------ */
 
 BG.mutateTab = function (tabId, fn) {
-  BG.queue = BG.queue.then(function () {
-    return browser.storage.session.get("tab:" + tabId).then(function (data) {
-      var state = data["tab:" + tabId] || TI.state.newTab();
+  var key = "tab:" + tabId;
+  var run = function () {
+    return browser.storage.session.get(key).then(function (data) {
+      var state = data[key] || TI.state.newTab();
       var next = fn(state);
-      if (next === null) {
-        return browser.storage.session.remove("tab:" + tabId);
-      }
-      return browser.storage.session.set({ ["tab:" + tabId]: next }).then(function () {
-        BG.tabState[tabId] = next;
-        return next;
+      if (next === null) return browser.storage.session.remove(key);
+      var write = function (value) {
+        return browser.storage.session.set({ [key]: value }).then(function () {
+          BG.tabState[tabId] = value;
+          return value;
+        });
+      };
+      return write(next).catch(function (err) {
+        // storage.session quota: keep the recent tail and retry once, so one
+        // oversized page cannot wedge this tab for the rest of the session.
+        var small = TI.state.trimTo(next, 100);
+        if (small === next) throw err;
+        return write(small);
       });
     });
-  });
-  return BG.queue;
+  };
+  // Run even when the previous operation failed, and keep the chain resolved:
+  // a rejected queue would silently drop every later observation.
+  var result = BG.queue.then(run, run);
+  BG.queue = result.then(
+    function () {},
+    function (e) {
+      console.error("Tag Inspector: state write failed", e);
+    }
+  );
+  return result;
 };
 
 BG.readTab = function (tabId) {
@@ -91,6 +123,16 @@ BG.getAllTabs = function () {
 /* ------------------------------------------------------------------ */
 /* Badge                                                              */
 /* ------------------------------------------------------------------ */
+
+BG.badgeTimers = {};
+
+BG.scheduleBadge = function (tabId) {
+  if (BG.badgeTimers[tabId]) return;
+  BG.badgeTimers[tabId] = setTimeout(function () {
+    delete BG.badgeTimers[tabId];
+    BG.updateBadge(tabId);
+  }, 200);
+};
 
 BG.updateBadge = function (tabId) {
   BG.readTab(tabId)
@@ -187,12 +229,13 @@ BG.onNetwork = function (tagKey, rule, details) {
   BG.applyObs(tabId, obs);
 };
 
-BG.onBeforeRequest = function (details) {
-  // Parse URL once and try all signatures; narrow listeners per URL set are
-  // registered below, so this runs only for candidate hosts.
+BG.onBeforeRequest = function (details, allowedKeys) {
+  // Parse URL once and try the signatures this listener covers. The one
+  // <all_urls> listener is scoped to its own tag, so a normal page request
+  // does not pay for the whole signature set.
   var parsed = TI.match.parseUrl(details.url);
   if (!parsed) return;
-  var matches = TI.match.matchAllNetwork(parsed);
+  var matches = TI.match.matchAllNetwork(parsed, allowedKeys);
   for (var i = 0; i < matches.length; i++) {
     var m = matches[i];
     // Some signatures match on generic host patterns; verify path shape here
@@ -228,9 +271,9 @@ BG.onMainRequest = function (details) {
   });
 };
 
-BG.onCompleted = function (details) {
+BG.onCompleted = function (details, allowedKeys) {
   if (details.tabId < 0) return;
-  var completedKey = BG.tagKeyForUrl(details.url);
+  var completedKey = BG.tagKeyForUrl(details.url, allowedKeys);
   if (!completedKey) return; // not a tracking request we track
   BG.mutateTab(details.tabId, function (tab) {
     var tagKey = completedKey;
@@ -249,9 +292,9 @@ BG.onCompleted = function (details) {
   });
 };
 
-BG.onErrorOccurred = function (details) {
+BG.onErrorOccurred = function (details, allowedKeys) {
   if (details.tabId < 0) return;
-  var tagKey = BG.tagKeyForUrl(details.url);
+  var tagKey = BG.tagKeyForUrl(details.url, allowedKeys);
   if (!tagKey) return;
   // TODO(verify): exact Firefox error strings for tracking protection.
   // Known values in Gecko: NS_ERROR_TRACKING_URI, NS_ERROR_BLOCKED_BY_POLICY,
@@ -270,10 +313,10 @@ BG.onErrorOccurred = function (details) {
 };
 
 /** Map a URL back to a tag key via its signature (for onCompleted/onError). */
-BG.tagKeyForUrl = function (url) {
+BG.tagKeyForUrl = function (url, allowedKeys) {
   var parsed = TI.match.parseUrl(url);
   if (!parsed) return null;
-  var matches = TI.match.matchAllNetwork(parsed);
+  var matches = TI.match.matchAllNetwork(parsed, allowedKeys);
   return matches.length ? matches[0].sig.key : null;
 };
 
@@ -286,24 +329,30 @@ BG.registerWebRequest = function () {
   var specs = TI.match.buildWebRequestSpecs();
   specs.forEach(function (spec) {
     var filter = { urls: spec.urls, types: spec.types };
+    var tags = spec.tags || [];
+    // The <all_urls> spec (first-party GTM loaders) must NOT ask for request
+    // bodies: Firefox would then copy the POST body of every request on
+    // every page. Only the narrow host-filtered specs need bodies.
+    var broad = spec.urls.length === 1 && spec.urls[0] === "<all_urls>";
+    var extraInfo = broad ? [] : ["requestBody"];
     // One common listener, filtered per-spec by URL shape; the match engine
     // re-validates path/params to avoid false positives.
     browser.webRequest.onBeforeRequest.addListener(
       function (details) {
-        BG.onBeforeRequest(details);
+        BG.onBeforeRequest(details, tags);
       },
       filter,
-      ["requestBody"]
+      extraInfo
     );
     browser.webRequest.onCompleted.addListener(
       function (details) {
-        BG.onCompleted(details);
+        BG.onCompleted(details, tags);
       },
       filter
     );
     browser.webRequest.onErrorOccurred.addListener(
       function (details) {
-        BG.onErrorOccurred(details);
+        BG.onErrorOccurred(details, tags);
       },
       filter
     );
@@ -332,9 +381,11 @@ BG.applyObs = function (tabId, obs) {
   return BG.mutateTab(tabId, function (tab) {
     return TI.state.applyObservation(tab, obs);
   }).then(function (tab) {
-    BG.updateBadge(tabId);
-    BG.broadcastUpdate(tabId, tab);
-    BG.auditModeRecord(tabId, tab);
+    BG.scheduleBadge(tabId);
+    BG.scheduleBroadcast(tabId, tab);
+    BG.auditModeRecord(tabId, tab).catch(function () {
+      /* audit write failure must not break observation handling */
+    });
     return tab;
   });
 };
@@ -342,6 +393,21 @@ BG.applyObs = function (tabId, obs) {
 /* ------------------------------------------------------------------ */
 /* DevTools panel subscription (runtime.connect)                       */
 /* ------------------------------------------------------------------ */
+
+BG.broadcastTimers = {};
+BG.pendingBroadcast = {};
+
+/** Coalesce per-tab updates: a beacon burst must not clone the tab state N times. */
+BG.scheduleBroadcast = function (tabId, tab) {
+  BG.pendingBroadcast[tabId] = tab;
+  if (BG.broadcastTimers[tabId]) return;
+  BG.broadcastTimers[tabId] = setTimeout(function () {
+    delete BG.broadcastTimers[tabId];
+    var latest = BG.pendingBroadcast[tabId];
+    delete BG.pendingBroadcast[tabId];
+    if (latest) BG.broadcastUpdate(tabId, latest);
+  }, 120);
+};
 
 BG.broadcastUpdate = function (tabId, tab) {
   BG.ports.forEach(function (port) {
@@ -358,12 +424,46 @@ BG.broadcastUpdate = function (tabId, tab) {
 /* Audit Mode (per origin aggregation, storage.local)                  */
 /* ------------------------------------------------------------------ */
 
+/** Hostnames become storage keys: accept only plain DNS-ish strings. */
+BG.auditHost = function (host) {
+  if (typeof host !== "string" || !host || host.length > 253) return null;
+  if (!/^[a-z0-9.-]+$/i.test(host)) return null;
+  return host;
+};
+
+BG.auditQueue = Promise.resolve();
+BG.auditSig = {};
+
 BG.auditModeRecord = function (tabId, tab) {
   if (!BG.settings.auditModeEnabled || !tab || !tab.hostname || !tab.tags || !Object.keys(tab.tags).length) {
     return Promise.resolve();
   }
-  return browser.storage.local.get("audit:" + tab.hostname).then(function (data) {
-    var key = "audit:" + tab.hostname;
+  // Only rewrite when the page/tag snapshot actually changed: in audit mode
+  // every beacon would otherwise trigger a full storage.local round-trip.
+  var sig = tab.hostname + "|" + tab.url + "|";
+  Object.keys(tab.tags).forEach(function (k) {
+    sig += k + ":" + tab.tags[k].status + ":" + tab.tags[k].ids.join(",") + ";";
+  });
+  if (BG.auditSig[tabId] === sig) return Promise.resolve();
+  BG.auditSig[tabId] = sig;
+  var run = function () { return BG.auditWrite(tab); };
+  // Serialize read-modify-write: concurrent navigations used to overwrite
+  // each other and lose pages from the matrix.
+  var p = BG.auditQueue.then(run, run);
+  BG.auditQueue = p.then(
+    function () {},
+    function (e) {
+      console.error("Tag Inspector: audit write failed", e);
+    }
+  );
+  return p;
+};
+
+BG.auditWrite = function (tab) {
+  var host = BG.auditHost(tab.hostname);
+  if (!host) return Promise.resolve();
+  return browser.storage.local.get("audit:" + host).then(function (data) {
+    var key = "audit:" + host;
     var entry = data[key] || { pages: {} };
     var pageUrl = TI.redact.redactUrl(tab.url, { keepQuery: false });
     entry.pages[pageUrl] = entry.pages[pageUrl] || { tags: {}, lastSeen: Date.now() };
@@ -427,6 +527,16 @@ BG.loadSettings().then(BG.registerWebRequest);
 browser.tabs.onRemoved.addListener(function (tabId) {
   browser.storage.session.remove(["tab:" + tabId, "badge:" + tabId]);
   delete BG.tabState[tabId];
+  delete BG.auditSig[tabId];
+  if (BG.badgeTimers[tabId]) {
+    clearTimeout(BG.badgeTimers[tabId]);
+    delete BG.badgeTimers[tabId];
+  }
+  if (BG.broadcastTimers[tabId]) {
+    clearTimeout(BG.broadcastTimers[tabId]);
+    delete BG.broadcastTimers[tabId];
+  }
+  delete BG.pendingBroadcast[tabId];
   BG.ports = BG.ports.filter(function (p) {
     return p.tabId !== tabId;
   });
@@ -468,9 +578,13 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       // Content script observations: {obs:{...}}
       var obs = msg.obs;
       if (!obs || typeof obs.type !== "string") return false;
-      BG.applyObs(senderTabId, obs).then(function (tab) {
-        sendResponse({ ok: true, summary: TI.state.summary(tab) });
-      });
+      BG.applyObs(senderTabId, obs)
+        .then(function (tab) {
+          sendResponse({ ok: true, summary: TI.state.summary(tab) });
+        })
+        .catch(function () {
+          sendResponse({ ok: false });
+        });
       return true; // async response
     }
 
@@ -505,6 +619,8 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
           });
         });
         return promise;
+      }).catch(function (e) {
+        console.error("Tag Inspector: probe observation failed", e);
       });
       return false; // no response needed
     }
@@ -518,44 +634,83 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         name: typeof msg.datalayer.name === "string" ? msg.datalayer.name : "dataLayer",
         entries: entries,
         t: Date.now()
+      }).catch(function () {
+        /* storage failure: the next probe re-sends the snapshot */
       });
       return false;
     }
 
     case "get-tab": {
-      BG.readTab(msg.tabId || senderTabId).then(function (tab) {
-        sendResponse({ ok: true, tab: tab, settings: BG.publicSettings() });
-      });
+      var readId = senderTabId != null ? senderTabId : msg.tabId;
+      BG.readTab(readId)
+        .then(function (tab) {
+          sendResponse({ ok: true, tab: tab, settings: BG.publicSettings() });
+        })
+        .catch(function () {
+          sendResponse({ ok: false, tab: null });
+        });
       return true;
     }
 
     case "rescan": {
       // Popup asks the content scripts of the current tab to re-scan.
-      var t = msg.tabId;
-      browser.tabs.sendMessage(t, { type: "rescan" }).catch(function () {
-        /* page without content script (restricted page) */
-      });
-      BG.readTab(t).then(function (tab) {
-        sendResponse({ ok: true, tab: tab, settings: BG.publicSettings() });
-      });
+      var t = typeof msg.tabId === "number" ? msg.tabId : senderTabId;
+      if (typeof t === "number" && t >= 0) {
+        browser.tabs.sendMessage(t, { type: "rescan" }).catch(function () {
+          /* page without content script (restricted page) */
+        });
+      }
+      BG.readTab(t)
+        .then(function (tab) {
+          sendResponse({ ok: true, tab: tab, settings: BG.publicSettings() });
+        })
+        .catch(function () {
+          sendResponse({ ok: false, tab: null });
+        });
       return true;
     }
 
     case "get-audit": {
-      browser.storage.local.get("audit:" + msg.hostname).then(function (data) {
-        sendResponse({ ok: true, audit: data["audit:" + msg.hostname] || null });
-      });
+      var auditHost = BG.auditHost(msg.hostname);
+      if (!auditHost) {
+        sendResponse({ ok: false, audit: null });
+        return true;
+      }
+      browser.storage.local
+        .get("audit:" + auditHost)
+        .then(function (data) {
+          sendResponse({ ok: true, audit: data["audit:" + auditHost] || null });
+        })
+        .catch(function () {
+          sendResponse({ ok: false, audit: null });
+        });
       return true;
     }
 
     case "clear-audit": {
-      browser.storage.local.remove("audit:" + msg.hostname).then(function () {
-        sendResponse({ ok: true });
-      });
+      var clearHost = BG.auditHost(msg.hostname);
+      if (!clearHost) {
+        sendResponse({ ok: false });
+        return true;
+      }
+      browser.storage.local
+        .remove("audit:" + clearHost)
+        .then(function () {
+          sendResponse({ ok: true });
+        })
+        .catch(function () {
+          sendResponse({ ok: false });
+        });
       return true;
     }
 
     case "clear-all-data": {
+      // Destructive: only extension pages (popup/options), never a content
+      // script, may wipe local data.
+      if (!BG.isExtensionSender(sender)) {
+        sendResponse({ ok: false, error: "forbidden" });
+        return true;
+      }
       // storage.local.remove() takes exact keys, not globs: collect the audit
       // keys first, then remove them all in one call.
       browser.storage.local
@@ -570,12 +725,22 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
           ]);
         })
         .then(function () {
+          BG.auditSig = {};
           sendResponse({ ok: true });
+        })
+        .catch(function () {
+          sendResponse({ ok: false });
         });
       return true;
     }
 
     case "save-settings": {
+      if (!BG.isExtensionSender(sender)) {
+        // Settings are user-level; a page must not be able to flip them
+        // (e.g. disable redaction) even if a content script is compromised.
+        sendResponse({ ok: false, error: "forbidden" });
+        return true;
+      }
       var s = msg.settings || {};
       // Strict validation: only known keys.
       var allowed = Object.keys(BG.settings);
@@ -592,9 +757,14 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       }
       BG.settings = Object.assign(BG.settings, next);
       BG.applyEventCap();
-      browser.storage.local.set({ settings: BG.settings }).then(function () {
-        sendResponse({ ok: true });
-      });
+      browser.storage.local
+        .set({ settings: BG.settings })
+        .then(function () {
+          sendResponse({ ok: true });
+        })
+        .catch(function () {
+          sendResponse({ ok: false });
+        });
       return true;
     }
 

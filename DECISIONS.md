@@ -60,13 +60,35 @@ Records non-obvious implementation decisions and open items.
   isolated script forwards it as a `datalayer` message and the background
   stores it in tab state via the normal observation path, so it is capped
   and redacted like every other value.
+- **D20 — Accepted risk: the page controls the MAIN-world relay.** Any script
+  running in the page can post a `__tagInspectorProbe` message with a fabricated
+  globals list or dataLayer. Relaying is unavoidable for MAIN-world data (a
+  content script cannot read page JS objects), so the payload is treated as
+  untrusted *data*, never as instructions: shapes and lengths are validated,
+  entries are deep-sanitized before storage, and the only consequence is a
+  spoofed audit report on a hostile page — no data leaves the browser and no
+  privilege is gained. The probe also makes the extension detectable
+  (`window.__tagInspectorProbe`), which is accepted for a local dev tool.
 - **D11 — Audit Mode storage:** per-origin keys `audit:<hostname>` in
   `storage.local`, pages capped (default 50, oldest evicted). Opt-in per tab.
 - **D12 — Redaction cannot be fully disabled for `ud[*]`:** Meta advanced
   matching (`ud[*]`) is always redacted (spec hard rule).
-- **D13 — webRequest body capture:** `["requestBody"]` opt on candidate
-  listeners; decode = TextDecoder (fatal:false), 64 KB cap, `JSON.parse` in
-  try/catch, form-data flattened to pseudo-object. Raw bytes never stored.
+- **D13 — webRequest body capture:** `["requestBody"]` is requested only on
+  the narrow, host-filtered listeners. The single `<all_urls>` listener exists
+  solely for first-party GTM loaders (path verified in the listener) and never
+  asks for bodies, because Firefox would then copy the POST body of every
+  request on every page. Decode = TextDecoder (fatal:false), 64 KB cap,
+  `JSON.parse` in try/catch, form-data flattened to pseudo-object. Raw bytes
+  never stored.
+- **D18 — Listeners are scoped to their own tags:** every webRequest listener
+  receives the tag keys of the spec it was registered for and passes them to
+  `matchAllNetwork(url, keys)`, so a request matched by the `<all_urls>` spec
+  evaluates only GTM rules instead of all eleven signatures.
+- **D19 — A failed write must not wedge the queue:** `mutateTab` chains with
+  `then(run, run)` and stores a caught branch as the next queue tail, so one
+  quota error cannot turn the chain into a permanently rejected promise (which
+  silently dropped every later observation). On a write error the state is
+  trimmed to the newest 100 events and retried once.
 
 ## Known limitations / open items (TODO(verify))
 

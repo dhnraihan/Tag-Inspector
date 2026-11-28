@@ -71,6 +71,6 @@ correct:
 
 ## Build
 
-`npm run build` (web-ext 8/10+) produces `web-ext-artifacts/tag_inspector-1.0.0.zip`
+`npm run build` (web-ext 8/10+) produces `web-ext-artifacts/tag_inspector-1.0.1.zip`
 from the manifest, icons, and source files (dev tooling, tests and docs are
 excluded via `web-ext-config.cjs`).

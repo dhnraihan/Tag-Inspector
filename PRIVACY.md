@@ -1,6 +1,6 @@
 # Privacy Policy — Tag Inspector
 
-**Last updated:** 2025 (v1.0.0)
+**Last updated:** 2026-11-29 (v1.0.1)
 
 Tag Inspector processes everything **locally, in your browser**. It does not
 collect, store remotely, or transmit any data.

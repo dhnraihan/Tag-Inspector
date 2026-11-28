@@ -19,6 +19,22 @@
   window.__tagInspectorContentLoaded = true;
 
   var INLINE_CAP = 300 * 1024; // 300 KB per inline script
+  var INLINE_BUDGET = 2 * 1024 * 1024; // total inline text per scan
+
+  // Findings already forwarded for this page load. The MutationObserver
+  // re-scans on every DOM burst; without this each re-scan re-sent every
+  // tag and caused a storage read-modify-write per message.
+  var sent = Object.create(null);
+  // Inline <script> elements already scanned: their text does not change,
+  // so re-reading 300 KB scripts on each re-scan is wasted work.
+  var scannedInline = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  function sendOnce(obs) {
+    var key = obs.type + "|" + (obs.tag || "") + "|" + (obs.id == null ? "" : obs.id) + "|" + (obs.detail || "");
+    if (sent[key]) return;
+    sent[key] = true;
+    send(obs);
+  }
 
   /* ---------------- DOM scan ---------------- */
 
@@ -46,9 +62,16 @@
     }
     // inline <script> text (no src)
     var inline = document.querySelectorAll("script:not([src])");
-    for (var s = 0; s < inline.length && s < 300; s++) {
-      var text = inline[s].textContent;
-      if (!text || text.length > INLINE_CAP) continue;
+    var budget = INLINE_BUDGET;
+    for (var s = 0; s < inline.length && s < 300 && budget > 0; s++) {
+      var el = inline[s];
+      if (scannedInline) {
+        if (scannedInline.has(el)) continue;
+        scannedInline.add(el);
+      }
+      var text = el.textContent;
+      if (!text || text.length > INLINE_CAP || text.length > budget) continue;
+      budget -= text.length;
       scanText(text, "script", t);
     }
   }
@@ -70,7 +93,7 @@
       for (var j = 0; j < inline.length; j++) {
         var m = inline[j].exec(text);
         if (m && m[1]) {
-          send({
+          sendOnce({
             type: "dom-found",
             tag: sig.key,
             id: String(m[1]).slice(0, 100),
@@ -83,7 +106,7 @@
       if (sig.key === "gtm" && /ns\.html\?id=/.test(text)) {
         var mm = /ns\.html\?id=(GTM-[A-Z0-9]{4,10})/.exec(text);
         if (mm) {
-          send({
+          sendOnce({
             type: "dom-found",
             tag: sig.key,
             id: mm[1],
@@ -113,7 +136,7 @@
       var rule = TI.match.matchScriptRules(sig, parsed);
       if (!rule) continue;
       var id = TI.match.extractIdFromScriptUrl(sig, parsed);
-      send({
+      sendOnce({
         type: kind === "script" ? "script-found" : "dom-found",
         tag: sig.key,
         id: id,

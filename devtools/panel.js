@@ -36,6 +36,17 @@ function subscribe() {
   port.postMessage({ type: "subscribe", tabId: tabId });
 }
 
+// A beacon burst produces one message per request; rebuilding up to 1000 rows
+// for each of them stalls the panel, so renders are coalesced.
+let renderTimer = null;
+function scheduleRender() {
+  if (renderTimer) return;
+  renderTimer = setTimeout(() => {
+    renderTimer = null;
+    render();
+  }, 120);
+}
+
 port.onMessage.addListener((msg) => {
   if (msg.type === "snapshot" || msg.type === "update") {
     const hadNoTab = !state.tab;
@@ -43,7 +54,7 @@ port.onMessage.addListener((msg) => {
     if (msg.tab === null && !state.preserve && hadNoTab) {
       // main_frame reset — keep rows only when "preserve" is on
     }
-    render();
+    scheduleRender();
   }
 });
 

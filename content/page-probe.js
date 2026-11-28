@@ -25,7 +25,7 @@
       if (t === "number" || t === "boolean") return v;
       if (t === "function") return "[function]";
       // gtag() passes Arguments objects — convert to Array.
-      if (typeof Array.from === "function" && typeof v.length === "number" && typeof v !== "string") {
+      if (typeof Array.from === "function" && typeof v.length === "number" && typeof v !== "string" && v.length <= 1024) {
         var arr = Array.from(v);
         if (depth >= DEPTH_MAX) return "[depth-limit]";
         var out = [];

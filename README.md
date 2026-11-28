@@ -6,7 +6,7 @@
 
 ![Firefox 128+](https://img.shields.io/badge/Firefox-128%2B-FF7139?logo=firefoxbrowser&logoColor=white)
 ![Manifest V3](https://img.shields.io/badge/Manifest-V3-3b82f6)
-![Tests](https://img.shields.io/badge/tests-137%20passing-22c55e)
+![Tests](https://img.shields.io/badge/tests-144%20passing-22c55e)
 ![web-ext lint](https://img.shields.io/badge/web--ext%20lint-0%20errors-22c55e)
 ![Data collection](https://img.shields.io/badge/data%20collection-none-22c55e)
 ![License](https://img.shields.io/badge/license-MIT-6b7280)
@@ -40,7 +40,7 @@ code, no accounts, no "anonymous usage statistics". Data collection: **none**.
 git clone <repo> TagInspector
 cd TagInspector
 npm install
-npm run build      # → web-ext-artifacts/tag_inspector-1.0.0.zip
+npm run build      # → web-ext-artifacts/tag_inspector-1.0.1.zip
 ```
 
 Load it in Firefox: `about:debugging#/runtime/this-firefox` → **Load Temporary
@@ -64,7 +64,7 @@ fake beacons on demand — the fastest way to see every UI state.
 | 🟢 **Toolbar badge** | Tag count at a glance: green = everything fired, orange = installed-but-not-fired or warnings, red = blocked requests, hidden mode available. |
 | 🔎 **Popup** | Per-tag cards by category, ID chips (click to copy), detection-source chips (Script / DOM / Global / Network), hit counts, warnings, last events, search + filters. |
 | 🧰 **DevTools panel** | Live request table with time, tag, event, method, status; filters; decoded parameters; redacted by default; pause / clear / preserve across navigation. |
-| 📊 **dataLayer viewer** | Last 200 entries as a collapsible JSON tree (depth ≤ 4, circular-safe), pushed in real time. |
+| 📊 **dataLayer viewer** | Last 200 entries as a collapsible JSON tree (depth ≤ 4, circular-safe), refreshed on every probe and on **Rescan**. |
 | 🍪 **Consent Mode snapshot** | `ad_storage`, `analytics_storage`, `ad_user_data`, `ad_personalization` — default vs. updated state. |
 | 🩺 **Health checks** | Duplicate initialisation, double page-views, multiple containers, installed-but-never-fired, blocked requests, legacy UA, consent-denied hits. |
 | 🗺️ **Site Audit Mode** | Visit pages of one origin and get a **page × tag matrix**, site-wide Markdown report, per-site clear, capped history (default 50 pages). |
@@ -168,7 +168,7 @@ Requirements: **Node.js LTS**, npm, Firefox. Everything runs on Windows, macOS a
 
 | Gate | Current state |
 | --- | --- |
-| Unit tests | **137 passing** across 8 suites |
+| Unit tests | **144 passing** across 9 suites |
 | ESLint | **0 errors** |
 | `web-ext lint` | **0 errors**, 2 informational warnings (a `data_collection_permissions` vs. FF128 note; see `AMO-notes.md`) |
 | Build | Clean zip, extension files only |

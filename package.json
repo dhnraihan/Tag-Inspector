@@ -1,6 +1,6 @@
 {
   "name": "tag-inspector",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Privacy-first Firefox extension that detects marketing, analytics, and tracking tags locally.",
   "license": "MIT",
