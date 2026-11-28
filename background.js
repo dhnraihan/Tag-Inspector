@@ -11,14 +11,25 @@
  */
 "use strict";
 
-// lib/match.js is loaded with importScripts-like <script> ordering; in the
-// event page we must import shared libs explicitly. Firefox event pages
-// support importScripts for classic scripts.
-try {
-  importScripts("lib/signatures.js", "lib/match.js", "lib/state.js", "lib/redact.js", "lib/export.js", "lib/health.js", "lib/decoders.js");
-} catch (e) {
-  // Firefox < 114 legacy support is out of scope (min 128 supports this).
-  console.error("Tag Inspector: importScripts failed", e);
+// Shared libs are listed before this file in manifest background.scripts, so
+// they are already defined here (load order is guaranteed). The
+// importScripts fallback only runs if the manifest lists background.js alone,
+// so the background still works when it is launched outside the packaged
+// manifest (tests, debugging).
+if (typeof TI === "undefined" || !TI.signatures || !TI.state || !TI.match) {
+  try {
+    importScripts(
+      "lib/signatures.js",
+      "lib/match.js",
+      "lib/state.js",
+      "lib/redact.js",
+      "lib/export.js",
+      "lib/health.js",
+      "lib/decoders.js"
+    );
+  } catch (e) {
+    console.error("Tag Inspector: shared libraries could not be loaded", e);
+  }
 }
 
 var BG = {};
@@ -34,6 +45,7 @@ BG.settings = {
   auditModeEnabled: false,
   auditHistorySize: 50
 };
+BG.registered = false;
 
 /* ------------------------------------------------------------------ */
 /* Serialized storage access                                          */
@@ -136,6 +148,8 @@ BG.decodeRequestBody = function (details) {
 
 /** One network observation → tab state update. */
 BG.onNetwork = function (tagKey, rule, details) {
+  var tabId = tabIdFromDetails(details);
+  if (tabId < 0) return; // pre-load requests have no tab
   var url = details.url;
   var parsed = TI.match.parseUrl(url);
   if (!parsed) return;
@@ -167,11 +181,8 @@ BG.onNetwork = function (tagKey, rule, details) {
       frameId: details.frameId
     }
   };
-  BG.applyObs(tabIdFromDetails(details), obs).then(function (tab) {
-    BG.updateBadge(tabIdFromDetails(details));
-    BG.broadcastUpdate(tabIdFromDetails(details), tab);
-    BG.auditModeRecord(tabIdFromDetails(details), tab);
-  });
+  // applyObs already updates the badge, the DevTools panel and Site Audit Mode.
+  BG.applyObs(tabId, obs);
 };
 
 BG.onBeforeRequest = function (details) {
@@ -202,17 +213,24 @@ BG.onMainRequest = function (details) {
   BG.mutateTab(tabId, function () {
     return TI.state.newTab();
   }).then(function () {
-    BG.tabState[tabId] = null;
-    BG.readTab(tabId).then(function (t) {
-      BG.updateBadge(tabId);
-      BG.broadcastUpdate(tabId, t);
+    // Record the page identity: popup header, Site Audit Mode aggregation and
+    // "not fired" health checks all key off hostname/url.
+    var parsed = TI.match.parseUrl(details.url);
+    return BG.applyObs(tabId, {
+      type: "page-info",
+      url: TI.redact.redactUrl(details.url, { keepQuery: BG.settings.keepQuery }),
+      hostname: parsed ? parsed.host : null,
+      t: Date.now()
     });
   });
 };
 
 BG.onCompleted = function (details) {
+  if (details.tabId < 0) return;
+  var completedKey = BG.tagKeyForUrl(details.url);
+  if (!completedKey) return; // not a tracking request we track
   BG.mutateTab(details.tabId, function (tab) {
-    var tagKey = BG.tagKeyForUrl(details.url);
+    var tagKey = completedKey;
     if (!tagKey || !tab.tags[tagKey]) return tab;
     var evs = tab.tags[tagKey].events;
     // Attach statusCode to the most recent matching event.
@@ -229,6 +247,7 @@ BG.onCompleted = function (details) {
 };
 
 BG.onErrorOccurred = function (details) {
+  if (details.tabId < 0) return;
   var tagKey = BG.tagKeyForUrl(details.url);
   if (!tagKey) return;
   // TODO(verify): exact Firefox error strings for tracking protection.
@@ -244,9 +263,6 @@ BG.onErrorOccurred = function (details) {
     error: err,
     method: "",
     t: Date.now()
-  }).then(function (tab) {
-    BG.updateBadge(details.tabId);
-    BG.broadcastUpdate(details.tabId, tab);
   });
 };
 
@@ -260,6 +276,10 @@ BG.tagKeyForUrl = function (url) {
 
 /* Register webRequest listeners with narrow URL filters. */
 BG.registerWebRequest = function () {
+  // onInstalled / onStartup and the top-level call can all run in the same
+  // event-page lifecycle; registering twice would duplicate every hit.
+  if (BG.registered) return;
+  BG.registered = true;
   var specs = TI.match.buildWebRequestSpecs();
   specs.forEach(function (spec) {
     var filter = { urls: spec.urls, types: spec.types };
@@ -361,9 +381,17 @@ BG.auditModeRecord = function (tabId, tab) {
 /* Settings + runtime plumbing                                        */
 /* ------------------------------------------------------------------ */
 
+/** Apply the user-configured event cap to the state model. */
+BG.applyEventCap = function () {
+  if (!TI.state) return;
+  var cap = parseInt(BG.settings.eventCap, 10);
+  if (cap > 0) TI.state.MAX_EVENTS_PER_TAB = Math.min(cap, 2000);
+};
+
 BG.loadSettings = function () {
   return browser.storage.local.get("settings").then(function (data) {
     if (data.settings) BG.settings = Object.assign(BG.settings, data.settings);
+    BG.applyEventCap();
   });
 };
 
@@ -463,6 +491,19 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       return false; // no response needed
     }
 
+    case "datalayer": {
+      // MAIN-world dataLayer snapshot relayed by content.js.
+      if (!msg.datalayer || typeof msg.datalayer !== "object") return false;
+      var entries = Array.isArray(msg.datalayer.entries) ? msg.datalayer.entries.slice(0, 200) : [];
+      BG.applyObs(senderTabId, {
+        type: "datalayer",
+        name: typeof msg.datalayer.name === "string" ? msg.datalayer.name : "dataLayer",
+        entries: entries,
+        t: Date.now()
+      });
+      return false;
+    }
+
     case "get-tab": {
       BG.readTab(msg.tabId || senderTabId).then(function (tab) {
         sendResponse({ ok: true, tab: tab, settings: BG.publicSettings() });
@@ -497,10 +538,22 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
     }
 
     case "clear-all-data": {
-      var clears = [browser.storage.session.clear(), browser.storage.local.remove("audit:*")];
-      Promise.all(clears).then(function () {
-        sendResponse({ ok: true });
-      });
+      // storage.local.remove() takes exact keys, not globs: collect the audit
+      // keys first, then remove them all in one call.
+      browser.storage.local
+        .get(null)
+        .then(function (all) {
+          var auditKeys = Object.keys(all).filter(function (k) {
+            return k.indexOf("audit:") === 0;
+          });
+          return Promise.all([
+            browser.storage.session.clear(),
+            auditKeys.length ? browser.storage.local.remove(auditKeys) : Promise.resolve()
+          ]);
+        })
+        .then(function () {
+          sendResponse({ ok: true });
+        });
       return true;
     }
 
@@ -513,6 +566,7 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         if (typeof s[k] === typeof BG.settings[k]) next[k] = s[k];
       });
       BG.settings = Object.assign(BG.settings, next);
+      BG.applyEventCap();
       browser.storage.local.set({ settings: BG.settings }).then(function () {
         sendResponse({ ok: true });
       });

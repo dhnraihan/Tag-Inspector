@@ -140,11 +140,11 @@
     var msg = ev.data;
     if (!msg || typeof msg !== "object" || msg.__tagInspectorProbe !== true) return;
     // Validate shape strictly; cap lengths.
-    var out = { type: "probe-relay" };
     if (msg.spa === "pushState" || msg.spa === "replaceState" || msg.spa === "popstate") {
-      out.spa = msg.spa;
-      send({ type: "dom-found", tag: "_spa-navigation", id: null, detail: msg.spa, t: Date.now() });
-      scanAll(); // URL changed: re-scan for newly injected tags
+      // SPA navigation: the URL changed without a reload, so re-scan now and
+      // once more after the framework has had time to inject its tags.
+      scanAll();
+      setTimeout(scanAll, 1000);
       return;
     }
     if (Array.isArray(msg.gtmKeys)) {

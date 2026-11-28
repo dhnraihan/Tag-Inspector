@@ -182,7 +182,7 @@ function card(key, t, s, cat) {
   body.className = "tag-card-body";
 
   // ID chips (click to copy)
-  t.ids.forEach((id) => {
+  (t.ids || []).forEach((id) => {
     const chip = document.createElement("button");
     chip.className = "id-chip";
     chip.textContent = id;

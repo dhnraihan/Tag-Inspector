@@ -1,0 +1,74 @@
+# Decision Log
+
+Records non-obvious implementation decisions and open items.
+
+## Architecture
+
+- **D1 — Event page vs service worker:** Firefox MV3 uses `background.scripts`
+  (event page). Chosen intentionally over `background.service_worker` for
+  Firefox-only scope. State survives unloads via `storage.session`; all
+  read-modify-write cycles serialize through one promise queue to prevent lost
+  updates when Firefox wakes/kills the page.
+- **D2 — `storage.session` as source of truth:** an in-memory cache
+  (`BG.tabState`) is kept for fast reads but the storage copy is authoritative;
+  every mutation writes through.
+- **D3 — One broad webRequest listener:** signatures generate narrow per-host
+  URL filters, except GTM (any host, path-verified in the listener). The single
+  `<all_urls>` listener is `main_frame`-only (tab state reset).
+- **D4 — MAIN-world probe communication:** probe posts to
+  `window.postMessage` with `__tagInspectorProbe` marker; the isolated content
+  script validates `event.source === window` and shape, then relays via
+  `runtime.sendMessage`. No `browser.*` in the MAIN world (impossible there).
+- **D5 — vendor names:** allowed in descriptions/UI text (spec permits naming
+  vendors to say what is supported); extension name and badge stay brand-free.
+- **D6 — legacy UA as informational:** `ua` is a full signature but flagged
+  `legacy: true`; health check emits a deprecation warning rather than treating
+  it like an active tag.
+- **D7 — DevTools as pure subscriber:** panel never mutates state; it filters
+  and pauses locally. Background remains the single source of truth over
+  `runtime.connect` (`devtools-tag-inspector` port, `subscribe` handshake).
+- **D8 — i18n at runtime:** `browser.i18n` cannot switch language at runtime,
+  so `lib/i18n.js` loads `i18n/{en,bn}.json`; `_locales` still provides
+  manifest name/description and `default_locale: "en"`.
+- **D9 — dataLayer custom name:** probe reads `?l=<name>` from any
+  `gtm.js` loader URL on the page (spec's custom dataLayer name support).
+- **D10 — Event page vs onMessage listener re-registration:** Firefox MV3
+  event pages re-run top-level code on wake; webRequest listeners re-register
+  on `onInstalled`, `onStartup`, and first evaluation.
+- **D11 — Audit Mode storage:** per-origin keys `audit:<hostname>` in
+  `storage.local`, pages capped (default 50, oldest evicted). Opt-in per tab.
+- **D12 — Redaction cannot be fully disabled for `ud[*]`:** Meta advanced
+  matching (`ud[*]`) is always redacted (spec hard rule).
+- **D13 — webRequest body capture:** `["requestBody"]` opt on candidate
+  listeners; decode = TextDecoder (fatal:false), 64 KB cap, `JSON.parse` in
+  try/catch, form-data flattened to pseudo-object. Raw bytes never stored.
+
+## Known limitations / open items (TODO(verify))
+
+- **TikTok ID shape** (16–32 alnum) and `ttq.load` inline pattern — marked
+  `TODO(verify)`; implemented defensively so a wrong pattern only affects the
+  tiktok signature.
+- **Twitter/X event param** (`events=`) semantics.
+- **Hotjar hit hosts** beyond `*.hotjar.com` / `*.hotjar.io`.
+- **Firefox tracking-protection error strings** — blocked-status classifier
+  matches `NS_ERROR_TRACKING_URI`, `NS_ERROR_BLOCKED_BY_POLICY`,
+  `NS_ERROR_BLOCKED_BY_CLIENT` (case-insensitive); exact current strings vary
+  by Gecko version and blocker type.
+- **Consent code bit order** — `gcs` decoded as `G1` + [ad][analytics]; vendor
+  docs describe G100/G111 clearly but intermediate codes (G101/G110) mapping is
+  inferred; the UI presents both fields from dataLayer commands as ground
+  truth and the `gcs` decode as a secondary signal.
+- **web-ext lint warnings:** 2 informational warnings remain because
+  `data_collection_permissions` support landed in Firefox 140 (desktop) /
+  142 (Android) while we intentionally set `strict_min_version: 128.0` per
+  spec. Older Firefox ignores the key; lint reports 0 errors.
+- **Popup "Rescan" on restricted pages:** silently no-ops (content scripts not
+  injected there).
+
+## Testing approach
+
+- Pure logic (signatures/matching, state merge, redaction, export, health,
+  decoders) lives in classic scripts with a guarded `module.exports`, imported
+  directly by Vitest in Node.
+- DOM/network behavior is covered by the fixture page + `MANUAL_TEST.md`
+  (browser automation was not added to keep dev deps minimal per spec).

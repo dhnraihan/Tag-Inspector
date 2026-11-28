@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tag Inspector fixture — all 11 tags with fake IDs</title>
+    <meta name="robots" content="noindex" />
+  </head>
+  <body>
+    <h1>Tag Inspector test fixture</h1>
+    <p>
+      All tag IDs below are obviously fake. Every loader URL points at a
+      non-routable local path, so no real network request to any vendor is
+      made from this page.
+    </p>
+
+    <!-- 1. GTM: loader (served locally by the fixture server) + noscript -->
+    <script src="/tags/gtm.js?id=GTM-TEST1234"></script>
+    <noscript>
+      <iframe src="/tags/ns.html?id=GTM-TEST1234" height="0" width="0" style="display: none; visibility: hidden"></iframe>
+    </noscript>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      // Consent Mode defaults
+      dataLayer.push(["consent", "default", { ad_storage: "denied", analytics_storage: "granted", ad_user_data: "denied", ad_personalization: "denied" }]);
+      dataLayer.push(["consent", "update", { ad_storage: "granted", analytics_storage: "granted" }]);
+      dataLayer.push(["js", new Date().getTime()]);
+      dataLayer.push({ event: "gtm.js", "gtm.start": new Date().getTime() });
+      dataLayer.push({ event: "page_view", page_title: "fixture" });
+    </script>
+
+    <!-- 2. GA4 via gtag (fixture-served loader) -->
+    <script src="/tags/gtag.js?id=G-TESTTEST00"></script>
+    <script>
+      window.gtag = function () {
+        // Arguments object — the probe converts via Array.from
+        dataLayer.push(arguments);
+      };
+      gtag("config", "G-TESTTEST00");
+      gtag("js", new Date());
+    </script>
+
+    <!-- 3. Google Ads via gtag -->
+    <script>
+      gtag("config", "AW-987654321");
+    </script>
+
+    <!-- 4. Meta Pixel: loader + init + PageView beacon -->
+    <script src="/tags/fbevents.js"></script>
+    <script>
+      window.fbq = window.fbq || function () {
+        fbq.callMethod ? fbq.callMethod.apply(fbq, arguments) : fbq.queue.push(arguments);
+      };
+      window._fbq = fbq;
+      fbq.push = fbq;
+      fbq.loaded = true;
+      fbq.version = "2.0";
+      fbq.queue = [];
+      fbq("init", "123456789012345");
+      fbq("init", "123456789012345"); // duplicate-init case
+      fbq("track", "PageView");
+    </script>
+    <img
+      height="1"
+      width="1"
+      style="display: none"
+      alt=""
+      src="/tags/tr/?id=123456789012345&ev=PageView&cd[value]=1.00&ud[em]=fake@example.com"
+    />
+
+    <!-- 5. TikTok: loader + ttq -->
+    <script src="/tags/tiktok-events.js?sdkid=TESTSDKID1234567890"></script>
+    <script>
+      window.TiktokAnalyticsObject = "ttq";
+      var ttq = (window.ttq = window.ttq || []);
+      ttq.methods = ["page", "track", "identify", "instances", "load"];
+      ttq.load = function (id) {
+        ttq._i = ttq._i || {};
+        ttq._i[id] = [];
+      };
+      ttq.load("TESTSDKID1234567890");
+      ttq.page();
+    </script>
+
+    <!-- 6. Hotjar -->
+    <script>
+      window._hjSettings = { hjid: 1234567, hjsv: 6 };
+      window.hj = window.hj || function () {
+        (hj.q = hj.q || []).push(arguments);
+      };
+    </script>
+    <script src="/tags/hotjar-1234567.js?sv=6"></script>
+
+    <!-- 7. Clarity -->
+    <script>
+      window.clarity = window.clarity || function () {
+        (clarity.q = clarity.q || []).push(arguments);
+      };
+    </script>
+    <script src="/tags/clarity-tag.js"></script>
+
+    <!-- 8. LinkedIn Insight -->
+    <script>
+      window._linkedin_partner_id = "1122334";
+      window._linkedin_data_partner_ids = window._linkedin_data_partner_ids || [];
+      window._linkedin_data_partner_ids.push(_linkedin_partner_id);
+      window.lintrk = function () {};
+    </script>
+    <script src="/tags/insight.min.js"></script>
+
+    <!-- 9. Pinterest -->
+    <script>
+      window.pintrk = window.pintrk || function () {
+        pintrk.queue.push(Array.prototype.slice.call(arguments));
+      };
+      pintrk.queue = [];
+      pintrk("load", "2612345678901");
+      pintrk("page");
+    </script>
+    <script src="/tags/pinterest-core.js"></script>
+
+    <!-- 10. X/Twitter pixel -->
+    <script>
+      window.twq = window.twq || function () {
+        twq.queue.push(arguments);
+      };
+      twq.queue = [];
+      twq("config", "o8test99");
+    </script>
+    <script src="/tags/uwt.js"></script>
+
+    <!-- 11. Bing UET -->
+    <script>
+      var uetq = window.uetq || [];
+      function UET(o) {
+        this.settings = o;
+      }
+      window.UET = UET;
+      var uet = new UET({ ti: "87654321", enableAutoSpaTracking: false });
+      uetq.push("pageLoad");
+    </script>
+    <script src="/tags/bat.js"></script>
+
+    <h2>Event trigger buttons (fake beacons to the fixture server)</h2>
+    <button id="fire-ga4">Fire fake GA4 collect</button>
+    <button id="fire-meta">Fire fake Meta /tr</button>
+    <button id="fire-bing">Fire fake Bing action</button>
+    <button id="fire-spa">Simulate SPA route change</button>
+
+    <h2>Duplicate page-view case</h2>
+    <button id="fire-dup">Fire 2x page_view within 2s (health check)</button>
+
+    <script>
+      // Locally-served "hits": these URLs match signature network patterns in
+      // shape but point at the local fixture server, so the extension's
+      // webRequest listeners see matching URLs without any real vendor call.
+      function beacon(url) {
+        var i = new Image();
+        i.src = url;
+        i.style.display = "none";
+        document.body.appendChild(i);
+      }
+
+      document.getElementById("fire-ga4").addEventListener("click", function () {
+        beacon("/tags/collect?v=2&tid=G-TESTTEST00&en=user_engagement&ep.engagement_time=5");
+      });
+
+      document.getElementById("fire-meta").addEventListener("click", function () {
+        beacon("/tags/tr/?id=123456789012345&ev=AddToCart&cd[value]=9.99&ud[em]=fake@example.com");
+      });
+
+      document.getElementById("fire-bing").addEventListener("click", function () {
+        beacon("/tags/action/0?ti=87654321&evt=user&ea=Click&el=FixtureButton");
+      });
+
+      document.getElementById("fire-spa").addEventListener("click", function () {
+        history.pushState({ route: "spa-test" }, "", "?route=spa-test");
+      });
+
+      document.getElementById("fire-dup").addEventListener("click", function () {
+        var t = 0;
+        [0, 500].forEach(function (delay) {
+          setTimeout(function () {
+            beacon("/tags/collect?v=2&tid=G-TESTTEST00&en=page_view");
+          }, delay);
+        });
+      });
+    </script>
+  </body>
+</html>

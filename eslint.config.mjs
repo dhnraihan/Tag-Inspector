@@ -3,7 +3,13 @@ import globals from "globals";
 
 export default [
   {
-    ignores: ["node_modules/**", "web-ext-artifacts/**", "coverage/**"]
+    ignores: [
+      "node_modules/**",
+      "web-ext-artifacts/**",
+      "coverage/**",
+      // Local scratch scripts (never shipped; see .gitignore).
+      "test/_debug.*"
+    ]
   },
   js.configs.recommended,
   {
@@ -59,6 +65,7 @@ export default [
       "lib/ui-common.js",
       "lib/json-tree.js",
       "eslint.config.mjs",
+      "vitest.config.mjs",
       "test/**/*.js",
       "test/**/*.mjs"
     ],
