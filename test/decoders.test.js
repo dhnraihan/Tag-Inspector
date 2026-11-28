@@ -140,3 +140,24 @@ describe("generic / hotjar / clarity / gtm / ua", () => {
     }
   });
 });
+
+describe("POST body decoding", () => {
+  it("decodes a urlencoded GA4 body (event name + params)", () => {
+    const out = D.ga4({}, { v: "2", en: "scroll", dl: "https://ex.com/p?q=1", "ep.percent": "50" });
+    expect(out.name).toBe("scroll");
+    expect(out.params.event).toBe("scroll");
+    expect(out.params["ep.percent"]).toBe("50");
+  });
+
+  it("decodes a urlencoded legacy UA body", () => {
+    const out = D.ua({}, { v: "1", t: "event", ea: "click", ec: "cta" });
+    expect(out.name).toBe("event");
+    expect(out.params.action).toBe("click");
+    expect(out.params.category).toBe("cta");
+  });
+
+  it("lets URL query win over the body", () => {
+    const out = D.ga4({ en: "purchase" }, { en: "scroll" });
+    expect(out.name).toBe("purchase");
+  });
+});

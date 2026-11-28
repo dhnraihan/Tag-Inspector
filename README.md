@@ -122,7 +122,7 @@ flowchart LR
 | --- | --- | --- |
 | **Network** | Background `webRequest`, narrow URL filters generated from signatures, POST bodies ≤ 64 KB | Beacons and loader requests — the proof that a tag *fired* |
 | **DOM** | Content script, top frame: `script[src]`, `iframe[src]`, `img[src]`, `<noscript>`, inline scripts ≤ 300 KB; MutationObserver (1 s debounce) + SPA re-scan | Tags that are present but not (yet) sending anything |
-| **JS globals** | MAIN world, `document_start`, all frames, probes at 0 / 1.5 / 4 / 10 s + `load` | Runtime APIs (`dataLayer`, `gtag`, pixel queues) — including tags injected after load |
+| **JS globals** | MAIN world, `document_start`, top frame, probes at 0 / 1.5 / 4 / 10 s + `load` | Runtime APIs (`dataLayer`, `gtag`, pixel queues) — including tags injected after load |
 
 **Status model:** `installed` (script/DOM/global only) → `fired` (at least one
 network hit) → `blocked` (`NS_ERROR_TRACKING_URI`, `NS_ERROR_BLOCKED_BY_POLICY`,

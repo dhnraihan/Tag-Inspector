@@ -6,7 +6,7 @@
 ┌──────────────────────────────────────────────────────────────────┐
 │  Page (untrusted)                                                │
 │                                                                  │
-│  MAIN-world probe (page-probe.js, document_start, all frames)    │
+│  MAIN-world probe (page-probe.js, document_start, top frame)     │
 │    - JS globals (google_tag_manager, fbq, ttq, hj, clarity, …)   │
 │    - dataLayer snapshot (circular-safe, depth ≤ 4, capped)       │
 │    - pushState/replaceState hooks                                │
@@ -21,11 +21,12 @@
 ┌──────────────▼───────────────────────────────────────────────────┐
 │  Background event page (background.js) — SOURCE OF TRUTH         │
 │    - webRequest listeners with NARROW URL filters per signature  │
-│      (+ ONE main_frame listener that resets the tab)             │
+│      (+ a main_frame reset listener and a GTM any-host loader   │
+│      listener limited to script/xhr types)                       │
 │    - POST body decode (TextDecoder, 64 KB cap, JSON.parse)       │
 │    - onErrorOccurred → "blocked" status                          │
 │    - state in browser.storage.session (survives event-page       │
-│      unload); ALL writes serialized through a promise queue      │
+│      unload); writes serialized through one queue per tab        │
 │    - badge (green/orange/red), health checks, audit mode         │
 │    - DevTools panel subscribes via runtime.connect               │
 └──────┬───────────────┬───────────────────┬───────────────────────┘
@@ -66,8 +67,11 @@ Firefox unloads MV3 event pages when idle. Consequences handled here:
 - No `innerHTML`/`insertAdjacentHTML` anywhere (ESLint enforces). UI is built
   with `createElement` + `textContent` only.
 - Strict extension-pages CSP; no remote code, no eval, no network requests.
-- Redaction (`lib/redact.js`) runs before storage/display/export; raw request
-  bodies are never persisted beyond decoded, capped fields.
+- Redaction (`lib/redact.js`) is applied at display/export time; the raw
+  decoded values live only in memory (`storage.session`, in-memory in
+  Firefox) and are never written to disk. URL-valued params (`dl`,
+  `page_location`, …) are query-stripped along with the event URL, and raw
+  request bytes are never stored beyond decoded, capped fields.
 
 ## Adding a new tag
 

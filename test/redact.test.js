@@ -226,3 +226,26 @@ describe("decoders", () => {
     expect(out.params.action).toBe("play");
   });
 });
+
+describe("URL-valued params", () => {
+  const R = TI.redact;
+
+  it("strips the query string from dl / page_location", () => {
+    const out = R.redactParams({
+      dl: "https://shop.test/p?utm_source=x&email=a%40b.c#top",
+      page_location: "https://shop.test/y?secret=1"
+    });
+    expect(out.dl).toBe("https://shop.test/p");
+    expect(out.page_location).toBe("https://shop.test/y");
+  });
+
+  it("keeps the query when keepQuery is set", () => {
+    const out = R.redactParams({ dl: "https://shop.test/p?q=1" }, { keepQuery: true });
+    expect(out.dl).toBe("https://shop.test/p?q=1");
+  });
+
+  it("keeps raw params when redaction is explicitly disabled", () => {
+    const out = R.redactParams({ dl: "https://shop.test/p?q=1" }, { enabled: false });
+    expect(out.dl).toBe("https://shop.test/p?q=1");
+  });
+});

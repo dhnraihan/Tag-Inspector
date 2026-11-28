@@ -1,7 +1,7 @@
 /*
  * Tag Inspector — MAIN-world probe.
  *
- * Runs at document_start in every frame of the page's origin. Inspects JS
+ * Runs at document_start in the top frame of the page's origin. Inspects JS
  * globals (which is only possible in the MAIN world), serializes a read-only
  * dataLayer snapshot, and pushes results to the isolated content script via
  * window.postMessage. The probe itself MUST NOT send messages to the

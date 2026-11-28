@@ -27,9 +27,13 @@ collect, store remotely, or transmit any data.
 
 By default, values for keys such as `email`, `phone`, `cid`, `uid`,
 `user_id`, `external_id`, Meta `ud[*]` (advanced matching) are replaced with
-`[redacted]` in the UI and all exports. Page URLs are stripped of query strings
-and fragments in exports. Redaction can be reviewed in Options but cannot be
-used by the extension to send data anywhere — there is no network access.
+`[redacted]` in the DevTools detail pane and in every export. Page URLs —
+including URL-valued params such as `dl`/`page_location` — are stripped of
+query strings and fragments in exports. Redaction can be reviewed in Options
+but cannot be used by the extension to send data anywhere — there is no
+network access. The raw decoded values required by the DevTools "show raw"
+toggle live only in in-memory `storage.session`, never on disk; the popup's
+dataLayer viewer shows the page's own dataLayer snapshot as captured.
 
 ## What is never done
 

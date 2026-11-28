@@ -89,7 +89,7 @@
   "tabEvent": "Event",
   "tabMethod": "Method",
   "tabStatus": "Status",
-  "tabSize": "Size",
+  "tabSize": "URL bytes",
   "detail": "Detail",
   "query": "Query parameters",
   "post": "POST body",

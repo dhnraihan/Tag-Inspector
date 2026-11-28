@@ -65,8 +65,9 @@ Run `npm run start` (web-ext run, launches a fresh Firefox profile) and
 ## 7. iframes
 
 - [ ] Open a page embedding a third-party iframe (e.g. YouTube embed)
-- [ ] Globals probe runs in all frames; events carry a `frameId` ≠ 0 where
-      applicable (check DevTools panel detail pane)
+- [ ] Requests made inside the iframe are still recorded by the network layer
+      and carry a `frameId` ≠ 0 in the panel detail pane (the MAIN-world globals
+      probe runs in the top frame only)
 
 ## 8. Private window
 

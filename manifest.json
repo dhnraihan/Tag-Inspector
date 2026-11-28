@@ -61,7 +61,7 @@
       "matches": ["http://*/*", "https://*/*"],
       "js": ["content/page-probe.js"],
       "run_at": "document_start",
-      "all_frames": true,
+      "all_frames": false,
       "world": "MAIN"
     }
   ],
@@ -75,6 +75,6 @@
   },
   "default_locale": "en",
   "content_security_policy": {
-    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'self'; form-action 'none'; frame-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self'; base-uri 'self'; form-action 'none'; frame-src 'none'"
   }
 }

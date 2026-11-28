@@ -49,11 +49,13 @@ describe("manifest wiring", () => {
     expect(cs.js).toContain("lib/match.js");
   });
 
-  it("runs the MAIN-world probe at document_start in all frames", () => {
+  it("runs the MAIN-world probe at document_start in the top frame only", () => {
     const probe = manifest.content_scripts.find((c) => c.js.includes("content/page-probe.js"));
     expect(probe.world).toBe("MAIN");
     expect(probe.run_at).toBe("document_start");
-    expect(probe.all_frames).toBe(true);
+    // The relay (content.js) only runs in the top frame, so probing iframes
+    // would post messages nobody listens to.
+    expect(probe.all_frames).toBe(false);
   });
 
   it("references only files that exist", () => {

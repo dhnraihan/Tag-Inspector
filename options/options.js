@@ -45,7 +45,7 @@ function validateSettings(input) {
   if (typeof input.keepQuery === "boolean") out.keepQuery = input.keepQuery;
   if (typeof input.healthChecksEnabled === "boolean") out.healthChecksEnabled = input.healthChecksEnabled;
   if (typeof input.auditModeEnabled === "boolean") out.auditModeEnabled = input.auditModeEnabled;
-  if (typeof input.notFiredTimeoutMs === "number") out.notFiredTimeoutMs = clampInt(input.notFiredTimeoutMs * 1000 || input.notFiredTimeoutMs, 1000, 60000, 5000);
+  if (typeof input.notFiredTimeoutMs === "number") out.notFiredTimeoutMs = clampInt(input.notFiredTimeoutMs, 1000, 60000, 5000);
   if (typeof input.eventCap === "number") out.eventCap = clampInt(input.eventCap, 50, 2000, 500);
   if (typeof input.auditHistorySize === "number") out.auditHistorySize = clampInt(input.auditHistorySize, 5, 500, 50);
   if (input.enabledTags && typeof input.enabledTags === "object" && !Array.isArray(input.enabledTags)) {
@@ -65,7 +65,7 @@ async function load() {
   $("language").value = s.language;
   $("badge-mode").value = s.badgeMode;
   $("redaction").checked = s.redactionEnabled;
-  $("strip-query").checked = s.keepQuery;
+  $("strip-query").checked = !s.keepQuery;
   $("health-checks").checked = s.healthChecksEnabled;
   $("not-fired-timeout").value = Math.round(s.notFiredTimeoutMs / 1000);
   $("event-cap").value = s.eventCap;
@@ -100,7 +100,7 @@ async function save() {
     language: $("language").value,
     badgeMode: $("badge-mode").value,
     redactionEnabled: $("redaction").checked,
-    keepQuery: $("strip-query").checked,
+    keepQuery: !$("strip-query").checked,
     healthChecksEnabled: $("health-checks").checked,
     notFiredTimeoutMs: clampInt($("not-fired-timeout").value, 1, 60, 5) * 1000,
     eventCap: clampInt($("event-cap").value, 50, 2000, 500),
@@ -134,6 +134,8 @@ $("import-settings").addEventListener("click", () => $("import-file").click());
 
 $("import-file").addEventListener("change", async (e) => {
   const file = e.target.files && e.target.files[0];
+  // Reset so selecting the same file again fires `change`.
+  e.target.value = "";
   if (!file) return;
   try {
     const text = await file.text();

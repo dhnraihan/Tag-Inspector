@@ -109,3 +109,24 @@ describe("storage quota recovery", () => {
     expect(S.trimTo(null, 10)).toBeNull();
   });
 });
+
+describe("quota recovery (makeRoom)", () => {
+  it("shrinks events and the dataLayer snapshot", () => {
+    let tab = S.newTab();
+    for (let i = 0; i < 400; i++) {
+      tab = S.applyObservation(tab, {
+        type: "network-hit",
+        tag: "ga4",
+        t: i,
+        event: { name: "e" + i, params: {}, method: "GET", url: "u" + i, statusCode: 200, frameId: 0 }
+      });
+    }
+    const entries = [];
+    for (let i = 0; i < 200; i++) entries.push({ event: "e" + i });
+    tab = S.applyObservation(tab, { type: "datalayer", name: "dataLayer", entries, t: 1 });
+    const small = S.makeRoom(tab);
+    expect(S._totalEvents(small)).toBeLessThanOrEqual(100);
+    expect(small.dataLayer.entries.length).toBeLessThanOrEqual(20);
+    expect(small.tags.ga4.events[small.tags.ga4.events.length - 1].name).toBe("e399");
+  });
+});

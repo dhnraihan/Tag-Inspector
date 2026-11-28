@@ -33,10 +33,13 @@ if (typeof TI === "undefined" || !TI.signatures || !TI.state || !TI.match) {
 }
 
 var BG = {};
-BG.tabState = {}; // in-memory cache (source of truth is storage.session)
-BG.queue = Promise.resolve(); // global serialization queue
+BG.queues = {}; // per-tab serialization queues (one tab must not block another)
+BG.SKIP = {}; // mutateTab sentinel: "state unchanged, do not write"
 BG.ports = []; // devtools panel ports
 BG.settings = {
+  theme: "system",
+  language: "auto",
+  badgeMode: "count",
   redactionEnabled: true,
   keepQuery: false,
   notFiredTimeoutMs: 5000,
@@ -63,6 +66,18 @@ BG.isExtensionSender = function (sender) {
   }
 };
 
+/**
+ * Audit data is per-origin. Extension pages may read any origin; a content
+ * script may only touch its own tab's origin (defense in depth — a page's
+ * content script is the only non-extension caller).
+ */
+BG.senderMayQueryAudit = function (sender, host) {
+  if (BG.isExtensionSender(sender)) return true;
+  if (!sender || typeof sender.url !== "string") return false;
+  var parsed = TI.match.parseUrl(sender.url);
+  return !!parsed && parsed.host === host;
+};
+
 /* ------------------------------------------------------------------ */
 /* Serialized storage access                                          */
 /* ------------------------------------------------------------------ */
@@ -73,26 +88,29 @@ BG.mutateTab = function (tabId, fn) {
     return browser.storage.session.get(key).then(function (data) {
       var state = data[key] || TI.state.newTab();
       var next = fn(state);
+      if (next === BG.SKIP) return state;
       if (next === null) return browser.storage.session.remove(key);
       var write = function (value) {
         return browser.storage.session.set({ [key]: value }).then(function () {
-          BG.tabState[tabId] = value;
           return value;
         });
       };
       return write(next).catch(function (err) {
         // storage.session quota: keep the recent tail and retry once, so one
         // oversized page cannot wedge this tab for the rest of the session.
-        var small = TI.state.trimTo(next, 100);
-        if (small === next) throw err;
+        var before = JSON.stringify(next).length;
+        var small = TI.state.makeRoom(next);
+        if (JSON.stringify(small).length >= before) throw err;
         return write(small);
       });
     });
   };
   // Run even when the previous operation failed, and keep the chain resolved:
-  // a rejected queue would silently drop every later observation.
-  var result = BG.queue.then(run, run);
-  BG.queue = result.then(
+  // a rejected queue would silently drop every later observation. Queues are
+  // per-tab so a beacon burst in one tab does not delay the others.
+  var queue = BG.queues[tabId] || Promise.resolve();
+  var result = queue.then(run, run);
+  BG.queues[tabId] = result.then(
     function () {},
     function (e) {
       console.error("Tag Inspector: state write failed", e);
@@ -104,19 +122,6 @@ BG.mutateTab = function (tabId, fn) {
 BG.readTab = function (tabId) {
   return browser.storage.session.get("tab:" + tabId).then(function (data) {
     return data["tab:" + tabId] || null;
-  });
-};
-
-BG.getAllTabs = function () {
-  return browser.storage.session.get(null).then(function (data) {
-    var out = {};
-    Object.keys(data).forEach(function (k) {
-      if (k.indexOf("tab:") === 0) {
-        var id = Number(k.slice(4));
-        out[id] = data[k];
-      }
-    });
-    return out;
   });
 };
 
@@ -142,8 +147,6 @@ BG.updateBadge = function (tabId) {
       browser.action.setBadgeText({ tabId: tabId, text: info.text });
       browser.action.setBadgeBackgroundColor({ tabId: tabId, color: info.color });
       browser.action.setTitle({ tabId: tabId, title: info.tooltip });
-      // Store badge info for the popup loading state.
-      return browser.storage.session.set({ ["badge:" + tabId]: info });
     })
     .catch(function (e) {
       // Restricted pages (about:*, addons) reject setBadge* — safe to ignore.
@@ -177,16 +180,22 @@ BG.decodeRequestBody = function (details) {
   }
   if (!raw) return undefined;
   var capped = raw.length > 65536 ? raw.slice(0, 65536) : raw;
+  var text;
   try {
-    var text = new TextDecoder("utf-8", { fatal: false }).decode(capped);
+    text = new TextDecoder("utf-8", { fatal: false }).decode(capped);
+  } catch (e2) {
+    return undefined;
+  }
+  try {
     return JSON.parse(text);
   } catch (e) {
-    // Not JSON (e.g. form-encoded): return text form for generic decoders.
-    try {
-      return new TextDecoder("utf-8", { fatal: false }).decode(capped);
-    } catch (e2) {
-      return undefined;
+    // Not JSON: most beacons/legacy hits POST a urlencoded body (GA4 batch,
+    // UA /r/collect, ...). Decode it so decoders see event names/params.
+    if (text.indexOf("=") !== -1) {
+      var parsedBody = TI.match.parseQuery(text.replace(/^\?/, ""));
+      if (Object.keys(parsedBody).length) return parsedBody;
     }
+    return text;
   }
 };
 
@@ -275,21 +284,31 @@ BG.onCompleted = function (details, allowedKeys) {
   if (details.tabId < 0) return;
   var completedKey = BG.tagKeyForUrl(details.url, allowedKeys);
   if (!completedKey) return; // not a tracking request we track
+  // Events store the URL truncated to MAX_VALUE_LEN, so correlate on the same
+  // clipped form. Comparing against the raw URL never matched long beacons
+  // (GA4 collect URLs are routinely > 200 chars) and left statusCode null.
+  var matchUrl = TI.state.clipUrl(details.url);
+  var changed = false;
   BG.mutateTab(details.tabId, function (tab) {
-    var tagKey = completedKey;
-    if (!tagKey || !tab.tags[tagKey]) return tab;
-    var evs = tab.tags[tagKey].events;
+    var tag = tab.tags[completedKey];
+    if (!tag) return BG.SKIP;
+    var evs = tag.events;
     // Attach statusCode to the most recent matching event.
     for (var i = evs.length - 1; i >= 0; i--) {
-      if (evs[i].url === details.url && evs[i].statusCode === null) {
+      if (evs[i].url === matchUrl && evs[i].statusCode === null) {
         evs[i].statusCode = details.statusCode;
+        changed = true;
         break;
       }
     }
-    return tab;
-  }).then(function (tab) {
-    BG.broadcastUpdate(details.tabId, tab);
-  });
+    return changed ? tab : BG.SKIP;
+  })
+    .then(function (tab) {
+      if (changed) BG.scheduleBroadcast(details.tabId, tab);
+    })
+    .catch(function () {
+      /* the response status is best-effort */
+    });
 };
 
 BG.onErrorOccurred = function (details, allowedKeys) {
@@ -330,11 +349,10 @@ BG.registerWebRequest = function () {
   specs.forEach(function (spec) {
     var filter = { urls: spec.urls, types: spec.types };
     var tags = spec.tags || [];
-    // The <all_urls> spec (first-party GTM loaders) must NOT ask for request
-    // bodies: Firefox would then copy the POST body of every request on
-    // every page. Only the narrow host-filtered specs need bodies.
     var broad = spec.urls.length === 1 && spec.urls[0] === "<all_urls>";
-    var extraInfo = broad ? [] : ["requestBody"];
+    // Request bodies are copied by Firefox for every matching request, so only
+    // tags whose POST body carries the event (GA4, UA, TikTok) ask for them.
+    var extraInfo = !broad && spec.needsBody ? ["requestBody"] : [];
     // One common listener, filtered per-spec by URL shape; the match engine
     // re-validates path/params to avoid false positives.
     browser.webRequest.onBeforeRequest.addListener(
@@ -525,8 +543,8 @@ browser.runtime.onStartup.addListener(function () {
 BG.loadSettings().then(BG.registerWebRequest);
 
 browser.tabs.onRemoved.addListener(function (tabId) {
-  browser.storage.session.remove(["tab:" + tabId, "badge:" + tabId]);
-  delete BG.tabState[tabId];
+  browser.storage.session.remove("tab:" + tabId);
+  delete BG.queues[tabId];
   delete BG.auditSig[tabId];
   if (BG.badgeTimers[tabId]) {
     clearTimeout(BG.badgeTimers[tabId]);
@@ -597,11 +615,14 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         .forEach(function (k) {
           if (typeof k === "string" && k.length <= 64) map[k] = true;
         });
-      // GTM container keys (GTM-/G-/AW- prefixes) arrive alongside globals.
+      // GTM container keys (GTM-/G-/AW- prefixes) arrive in the same message as
+      // the globals, so classification cannot pick up another tab's keys.
       if (Array.isArray(msg.gtmKeys)) {
-        BG.gtmKeys = msg.gtmKeys.filter(function (k) {
-          return typeof k === "string" && k.length <= 64;
-        });
+        BG.gtmKeys = msg.gtmKeys
+          .filter(function (k) {
+            return typeof k === "string" && k.length <= 64;
+          })
+          .slice(0, 50);
       }
       var sigKeys = BG.classifyGlobals(map);
       var obsG = { type: "globals", map: map, t: Date.now() };
@@ -672,7 +693,7 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
     case "get-audit": {
       var auditHost = BG.auditHost(msg.hostname);
-      if (!auditHost) {
+      if (!auditHost || !BG.senderMayQueryAudit(sender, auditHost)) {
         sendResponse({ ok: false, audit: null });
         return true;
       }
@@ -689,7 +710,7 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
 
     case "clear-audit": {
       var clearHost = BG.auditHost(msg.hostname);
-      if (!clearHost) {
+      if (!clearHost || !BG.senderMayQueryAudit(sender, clearHost)) {
         sendResponse({ ok: false });
         return true;
       }
@@ -783,11 +804,16 @@ BG.classifyGlobals = function (map) {
         out.push({ tag: sig.key, id: null, globalName: gname });
       }
     });
-    // google_tag_manager key prefixes (GTM-, G-, AW-) → tag + ID.
-    if (sig.key === "gtm" && map["google_tag_manager"] && typeof BG.gtmKeys === "object" && BG.gtmKeys) {
+    // google_tag_manager key prefixes (GTM-, G-, AW-) → tag + ID. The prefix
+    // is a whole prefix ("G-", "AW-", "GTM-"), not a fixed-length slice:
+    // slicing the first three characters made GTM- → "GTM" and G- → "G-A".
+    if (sig.key === "gtm" && map["google_tag_manager"] && Array.isArray(BG.gtmKeys)) {
+      var prefixes = sig.globalKeys || {};
       BG.gtmKeys.forEach(function (k) {
-        var prefix = k.slice(0, 3);
-        var target = sig.globalKeys && sig.globalKeys[prefix];
+        var target = null;
+        Object.keys(prefixes).forEach(function (prefix) {
+          if (!target && k.indexOf(prefix) === 0) target = prefixes[prefix];
+        });
         if (target) out.push({ tag: target, id: k, globalName: "google_tag_manager." + k });
       });
     }

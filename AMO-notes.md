@@ -14,7 +14,7 @@ contains **no remote code**, and declares
 
 | Permission | Justification |
 | --- | --- |
-| `webRequest` | Core detection feature. Listens (observe-only, never blocking) to requests matching known tag patterns (e.g. `google-analytics.com/g/collect`, `facebook.com/tr/`). Uses narrow URL filters per signature plus one `main_frame` listener for per-tab state resets. |
+| `webRequest` | Core detection feature. Listens (observe-only, never blocking) to requests matching known tag patterns (e.g. `google-analytics.com/g/collect`, `facebook.com/tr/`). Uses narrow URL filters per signature, a `main_frame` listener for per-tab state resets, and a path-verified any-host listener for first-party GTM loaders. |
 | `host_permissions: ["<all_urls>"]` | Tags may be loaded from arbitrary hosts, including **first-party loader domains** (GTMs `gtm.js` can be served from the site's own domain). Restricting hosts would silently miss tags. Content scripts use the same match patterns. |
 | `storage` | `storage.session` for per-tab detection state (event-page lifecycle); `storage.local` for user settings and opt-in Site Audit Mode. All local, all user-clearable. |
 | `activeTab` | Allows the popup to request a re-scan of the current tab via `tabs.sendMessage` when the user clicks "Rescan". |
@@ -42,7 +42,7 @@ processing and persistence is local (`storage.session` / `storage.local`).
 ## Content scripts & messaging hygiene
 
 - Two content scripts: an isolated-world DOM scanner (top frame) and a
-  MAIN-world probe (all frames, document_start). The probe cannot access
+  MAIN-world probe (top frame, document_start). The probe cannot access
   `browser.*`; it communicates via `window.postMessage`, and the isolated
   script validates `event.source === window`, message shape, and lengths
   before relaying to the background.

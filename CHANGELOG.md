@@ -3,6 +3,33 @@
 All notable changes to Tag Inspector are documented here.
 Format based on Keep a Changelog; versioning is SemVer.
 
+## [Unreleased]
+
+### Fixed
+- Cross-tag misattribution on shared endpoints: `extractIdFromUrl` now
+  enforces each signature's `idPattern`, the legacy UA matcher is anchored so
+  it no longer claims GA4 `/g/collect`, and the shared `gtag/js` loader is
+  attributed to GA4 or Google Ads by ID prefix (network and script layers).
+  GTM-injected `G-`/`GTM-` container keys are classified again (`slice(0,3)`
+  used to produce `"G-A"`/`"GTM"`).
+- Options timeout setting no longer double-converts to 60 s; "strip query"
+  checkbox no longer inverted; re-importing the same settings file works.
+- Blocked-request events obey the per-tab event cap; quota recovery actually
+  retries with a trimmed state (`makeRoom`); long beacon URLs still get their
+  response status attached.
+- DevTools pause / preserve-across-navigation / show-raw now work; popup no
+  longer throws when exporting on a restricted page and updates live via
+  `storage.session` changes; i18n load failures degrade to English/keys.
+
+### Performance
+- Observations mutate the storage copy instead of deep-cloning the whole tab
+  state (~29× faster on a 240 KB state); queues are per-tab; completed
+  responses only write/broadcast when a status actually changed.
+- Request bodies are copied only for the signatures that read them (GA4, UA,
+  TikTok); the `<all_urls>` GTM listener is limited to script-ish types;
+  wildcard host patterns are compiled once; SPA rescans and page-supplied
+  probe messages are throttled; DevTools rows are reused.
+
 ## [1.0.1] — 2026-11-29
 
 ### Security

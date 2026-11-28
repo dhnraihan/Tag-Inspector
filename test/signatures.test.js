@@ -261,6 +261,62 @@ describe("buildWebRequestSpecs", () => {
     specs.forEach((s) => {
       expect(Array.isArray(s.urls)).toBe(true);
       expect(Array.isArray(s.tags)).toBe(true);
+      s.tags.forEach((tag) => expect(typeof tag).toBe("string"));
+      expect(typeof s.needsBody).toBe("boolean");
     });
+  });
+});
+
+describe("cross-tag attribution", () => {
+  function ids(url) {
+    const p = parse(url);
+    return M.matchAllNetwork(p).map((m) => ({ tag: m.sig.key, id: M.extractIdFromUrl(m.sig, p, m.query) }));
+  }
+
+  it("GA4 gtag loader is not attributed to Google Ads", () => {
+    const hits = ids("https://www.googletagmanager.com/gtag/js?id=G-ABC12345");
+    expect(hits.map((h) => h.tag)).toEqual(["ga4"]);
+    expect(hits[0].id).toBe("G-ABC12345");
+  });
+
+  it("Google Ads gtag loader is not attributed to GA4", () => {
+    const hits = ids("https://www.googletagmanager.com/gtag/js?id=AW-123456789");
+    expect(hits.map((h) => h.tag)).toEqual(["gads"]);
+    expect(hits[0].id).toBe("AW-123456789");
+  });
+
+  it("GA4 /g/collect is not mistaken for legacy UA", () => {
+    const hits = ids("https://www.google-analytics.com/g/collect?v=2&tid=G-ABC12345&en=page_view");
+    expect(hits.map((h) => h.tag)).toEqual(["ga4"]);
+  });
+
+  it("legacy UA /collect still matches only UA", () => {
+    const hits = ids("https://www.google-analytics.com/collect?v=1&tid=UA-12345-6&t=pageview");
+    expect(hits.map((h) => h.tag)).toEqual(["ua"]);
+  });
+
+  it("extractIdFromUrl enforces the tag idPattern", () => {
+    const gads = TI.signatures.find((s) => s.key === "gads");
+    const p = parse("https://www.googletagmanager.com/gtag/js?id=G-ABC12345");
+    expect(M.extractIdFromUrl(gads, p, M.parseQuery(p.query))).toBeNull();
+  });
+});
+
+describe("loader script layer", () => {
+  it("matches www.googletagmanager.com gtag loaders by ID prefix", () => {
+    const ga4 = TI.signatures.find((s) => s.key === "ga4");
+    const gads = TI.signatures.find((s) => s.key === "gads");
+    const g = parse("https://www.googletagmanager.com/gtag/js?id=G-ABC12345");
+    const aw = parse("https://www.googletagmanager.com/gtag/js?id=AW-123456789");
+    expect(M.matchScriptRules(ga4, g)).not.toBeNull();
+    expect(M.matchScriptRules(gads, g)).toBeNull();
+    expect(M.matchScriptRules(gads, aw)).not.toBeNull();
+    expect(M.matchScriptRules(ga4, aw)).toBeNull();
+    expect(M.extractIdFromScriptUrl(ga4, g)).toBe("G-ABC12345");
+  });
+
+  it("matches the legacy analytics.js loader on www.google-analytics.com", () => {
+    const ua = TI.signatures.find((s) => s.key === "ua");
+    expect(M.matchScriptRules(ua, parse("https://www.google-analytics.com/analytics.js"))).not.toBeNull();
   });
 });

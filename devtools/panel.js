@@ -14,16 +14,34 @@ const $ = (id) => document.getElementById(id);
 const state = {
   tabId: null,
   tab: null, // last snapshot from background
-  paused: false,
-  preserve: false, // keep table across main-frame navigation resets
-  pausedRows: [], // rows accumulated while paused
+  paused: false, // freeze the rendered table; new events are still received
+  preserve: false, // keep rows across main-frame navigation resets
+  archive: [], // rows kept while preserve is on
   showRaw: false,
-  selectedUrl: null,
+  selectedRow: null,
+  selectedId: null,
+  selectedEl: null,
+  tagOptionsSig: null,
   filters: { tag: "all", status: "all", text: "" }
 };
 
+// Rendering up to 1000 rows per update is expensive during a beacon burst.
+// Row elements are reused (keyed by their content) and renders are coalesced.
+const rowCache = new Map();
+const MAX_ROWS = 1000;
+const MAX_ARCHIVE = 2000;
+
 function sigOf(key) {
   return TI.sigByKey(key);
+}
+
+function sigName(key) {
+  const s = sigOf(key);
+  return s ? s.name : key;
+}
+
+function rowId(row) {
+  return row.key + "|" + row.ev.t + "|" + (row.ev.url || "") + "|" + (row.ev.name || "");
 }
 
 /* ---------------- live subscription ---------------- */
@@ -36,8 +54,6 @@ function subscribe() {
   port.postMessage({ type: "subscribe", tabId: tabId });
 }
 
-// A beacon burst produces one message per request; rebuilding up to 1000 rows
-// for each of them stalls the panel, so renders are coalesced.
 let renderTimer = null;
 function scheduleRender() {
   if (renderTimer) return;
@@ -48,14 +64,16 @@ function scheduleRender() {
 }
 
 port.onMessage.addListener((msg) => {
-  if (msg.type === "snapshot" || msg.type === "update") {
-    const hadNoTab = !state.tab;
-    state.tab = msg.tab;
-    if (msg.tab === null && !state.preserve && hadNoTab) {
-      // main_frame reset — keep rows only when "preserve" is on
-    }
-    scheduleRender();
+  if (msg.type !== "snapshot" && msg.type !== "update") return;
+  state.tab = msg.tab;
+  if (state.preserve) {
+    if (msg.tab) archiveRows(msg.tab);
+  } else if (state.archive.length) {
+    state.archive = [];
   }
+  // While paused the received state keeps accumulating; the table is only
+  // redrawn on resume.
+  if (!state.paused) scheduleRender();
 });
 
 /* ---------------- row extraction ---------------- */
@@ -70,6 +88,19 @@ function allEvents(tab) {
   });
   rows.sort((a, b) => a.ev.t - b.ev.t);
   return rows;
+}
+
+function archiveRows(tab) {
+  const have = new Set(state.archive.map(rowId));
+  allEvents(tab).forEach((row) => {
+    const id = rowId(row);
+    if (have.has(id)) return;
+    have.add(id);
+    state.archive.push(row);
+  });
+  if (state.archive.length > MAX_ARCHIVE) {
+    state.archive = state.archive.slice(-MAX_ARCHIVE);
+  }
 }
 
 function rowVisible(row) {
@@ -87,7 +118,8 @@ function rowVisible(row) {
 
 function render() {
   const tab = state.tab;
-  if (!tab) {
+  const archive = state.preserve ? state.archive : [];
+  if (!tab && !archive.length) {
     $("no-tab").classList.remove("hidden");
     $("table-wrap").classList.add("hidden");
     return;
@@ -95,77 +127,103 @@ function render() {
   $("no-tab").classList.add("hidden");
   $("table-wrap").classList.remove("hidden");
 
-  // tag filter options
+  // Tag filter options (rebuild only when the tag set changes).
   const tagSel = $("tag-filter");
-  const keys = Object.keys(tab.tags);
-  if (tagSel.options.length !== keys.length + 1) {
+  const keys = tab && tab.tags ? Object.keys(tab.tags) : [];
+  const optionsSig = keys.slice().sort().join(",");
+  if (state.tagOptionsSig !== optionsSig) {
+    state.tagOptionsSig = optionsSig;
     tagSel.textContent = "";
     const all = document.createElement("option");
     all.value = "all";
     all.textContent = TI.i18n.t("filterAllTags");
     tagSel.appendChild(all);
     keys.sort().forEach((k) => {
-      const s = sigOf(k);
       const o = document.createElement("option");
       o.value = k;
-      o.textContent = s ? s.name : k;
+      o.textContent = sigName(k);
       tagSel.appendChild(o);
     });
-    tagSel.value = state.filters.tag;
   }
+  if (keys.indexOf(state.filters.tag) === -1) state.filters.tag = "all";
+  tagSel.value = state.filters.tag;
 
   const body = $("req-body");
-  body.textContent = "";
-  let rows = allEvents(tab);
-  if (state.paused && state.pausedRows.length) {
-    rows = rows.concat(state.pausedRows);
+  let rows = tab ? allEvents(tab) : [];
+  if (archive.length) {
+    const have = new Set(rows.map(rowId));
+    rows = rows.concat(archive.filter((r) => !have.has(rowId(r))));
     rows.sort((a, b) => a.ev.t - b.ev.t);
   }
-  rows = rows.filter(rowVisible).slice(-1000);
+  rows = rows.filter(rowVisible).slice(-MAX_ROWS);
+
+  body.textContent = "";
   rows.forEach((row) => body.appendChild(rowEl(row)));
 }
 
-function rowEl(row) {
+/* ---------------- row elements ---------------- */
+
+function buildRowEl() {
   const tr = document.createElement("tr");
   tr.tabIndex = 0;
-  tr.setAttribute("aria-label", row.ev.name || row.key);
-
-  const t = document.createElement("td");
-  t.textContent = new Date(row.ev.t).toLocaleTimeString();
-  const tag = document.createElement("td");
-  const s = sigOf(row.key);
-  tag.textContent = s ? s.name : row.key;
-  const ev = document.createElement("td");
-  ev.textContent = row.ev.name || "";
-  const m = document.createElement("td");
-  m.className = "method";
-  m.textContent = row.ev.method || "";
-  const st = document.createElement("td");
-  st.className = "status " + (row.ev.name === "request-blocked" ? "err" : row.ev.statusCode >= 400 ? "err" : "ok");
-  st.textContent = row.ev.name === "request-blocked" ? "blocked" : row.ev.statusCode || "";
-  const size = document.createElement("td");
-  const len = row.ev.url ? row.ev.url.length : 0;
-  size.textContent = len ? len + " B" : "";
-
-  tr.appendChild(t);
-  tr.appendChild(tag);
-  tr.appendChild(ev);
-  tr.appendChild(m);
-  tr.appendChild(st);
-  tr.appendChild(size);
-
-  tr.addEventListener("click", () => showDetail(row, tr));
+  for (let i = 0; i < 6; i++) tr.appendChild(document.createElement("td"));
+  tr.children[3].className = "method";
+  tr.children[4].className = "status";
+  tr.addEventListener("click", () => showDetail(tr.__row, tr));
   tr.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") showDetail(row, tr);
+    if (e.key === "Enter" || e.key === " ") showDetail(tr.__row, tr);
   });
+  return tr;
+}
+
+function updateRowEl(tr, row) {
+  const t = tr.children[0];
+  const tag = tr.children[1];
+  const ev = tr.children[2];
+  const method = tr.children[3];
+  const status = tr.children[4];
+  const size = tr.children[5];
+  t.textContent = new Date(row.ev.t).toLocaleTimeString();
+  tag.textContent = sigName(row.key);
+  ev.textContent = row.ev.name || "";
+  method.textContent = row.ev.method || "";
+  const blocked = row.ev.name === "request-blocked";
+  const failed = blocked || row.ev.statusCode >= 400;
+  status.className = "status " + (failed ? "err" : "ok");
+  status.textContent = blocked ? "blocked" : row.ev.statusCode || "";
+  const len = row.ev.url ? row.ev.url.length : 0;
+  // The panel only has the request URL, not the response body size; the
+  // header says "URL bytes" to avoid claiming otherwise.
+  size.textContent = len ? len + " B" : "";
+  tr.setAttribute("aria-label", row.ev.name || row.key);
+  tr.classList.toggle("selected", rowId(row) === state.selectedId);
+}
+
+function rowEl(row) {
+  const id = rowId(row);
+  let tr = rowCache.get(id);
+  if (!tr) {
+    tr = buildRowEl();
+    rowCache.set(id, tr);
+    if (rowCache.size > 3000) {
+      rowCache.clear();
+      rowCache.set(id, tr);
+    }
+  }
+  tr.__row = row;
+  updateRowEl(tr, row);
   return tr;
 }
 
 /* ---------------- detail pane ---------------- */
 
 function showDetail(row, tr) {
+  if (!row) return;
+  state.selectedRow = row;
+  state.selectedId = rowId(row);
+  state.selectedEl = tr || null;
   document.querySelectorAll("#req-body tr.selected").forEach((el) => el.classList.remove("selected"));
-  tr.classList.add("selected");
+  if (tr) tr.classList.add("selected");
   $("detail").classList.remove("hidden");
   const content = $("detail-content");
   content.textContent = "";
@@ -206,10 +264,8 @@ $("show-raw").addEventListener("change", (e) => {
   $("raw-warning").classList.toggle("hidden", !state.showRaw);
   const labelSpan = e.target.parentElement.querySelector("span");
   labelSpan.textContent = TI.i18n.t(state.showRaw ? "hideRaw" : "showRaw");
-  if (state.showRaw) {
-    // re-render last selection with raw values
-  }
-  render();
+  // Re-render the open detail pane with the new redaction mode.
+  if (state.selectedRow) showDetail(state.selectedRow, state.selectedEl);
 });
 
 /* ---------------- toolbar events ---------------- */
@@ -217,16 +273,23 @@ $("show-raw").addEventListener("change", (e) => {
 $("pause").addEventListener("click", () => {
   state.paused = !state.paused;
   $("pause").textContent = TI.i18n.t(state.paused ? "resume" : "pause");
+  if (!state.paused) render();
 });
 
 $("clear").addEventListener("click", () => {
+  rowCache.clear();
+  state.archive = [];
+  state.selectedRow = null;
+  state.selectedId = null;
+  state.selectedEl = null;
   $("req-body").textContent = "";
-  state.pausedRows = [];
   $("detail").classList.add("hidden");
 });
 
 $("preserve").addEventListener("change", (e) => {
   state.preserve = e.target.checked;
+  if (!state.preserve) state.archive = [];
+  render();
 });
 
 $("tag-filter").addEventListener("change", (e) => {

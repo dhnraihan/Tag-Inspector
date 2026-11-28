@@ -157,6 +157,23 @@
 
   /* ---------------- MAIN-world probe relay ---------------- */
 
+  // The page controls the MAIN-world relay (see DECISIONS D20). Cap how often
+  // page-supplied messages can trigger background storage writes / DOM scans,
+  // so one hostile page cannot turn them into a CPU or storage amplifier.
+  var probeWindowStart = 0;
+  var probeWindowCount = 0;
+  function probeBudgetOk() {
+    var now = Date.now();
+    if (now - probeWindowStart > 1000) {
+      probeWindowStart = now;
+      probeWindowCount = 0;
+    }
+    probeWindowCount += 1;
+    return probeWindowCount <= 20;
+  }
+
+  var spaTimer = null;
+
   function onProbeMessage(ev) {
     // Only accept same-origin messages from our own probe.
     if (ev.source !== window) return;
@@ -164,35 +181,46 @@
     if (!msg || typeof msg !== "object" || msg.__tagInspectorProbe !== true) return;
     // Validate shape strictly; cap lengths.
     if (msg.spa === "pushState" || msg.spa === "replaceState" || msg.spa === "popstate") {
-      // SPA navigation: the URL changed without a reload, so re-scan now and
-      // once more after the framework has had time to inject its tags.
-      scanAll();
-      setTimeout(scanAll, 1000);
+      // SPA navigation: the URL changed without a reload. Coalesce bursts
+      // (frameworks call replaceState on every scroll) into one re-scan now
+      // and one after the framework has had time to inject its tags.
+      if (spaTimer) return;
+      spaTimer = setTimeout(function () {
+        spaTimer = null;
+        scanAll();
+        setTimeout(scanAll, 1000);
+      }, 100);
       return;
     }
-    if (Array.isArray(msg.gtmKeys)) {
-      var keys = msg.gtmKeys.filter(function (k) {
-        return typeof k === "string" && k.length <= 64;
-      }).slice(0, 50);
-      browser.runtime.sendMessage({
-        type: "page-probe-globals",
-        globals: keys.reduce(function (acc, k) {
-          acc[k] = true;
-          return acc;
-        }, {}),
-        gtmKeys: keys
-      }).catch(function () {});
+    if (!probeBudgetOk()) return;
+    var keys = Array.isArray(msg.gtmKeys)
+      ? msg.gtmKeys
+          .filter(function (k) {
+            return typeof k === "string" && k.length <= 64;
+          })
+          .slice(0, 50)
+      : [];
+    // Send globals and GTM keys together: the background needs both to
+    // classify google_tag_manager["G-…"] keys, and one message means another
+    // tab cannot interleave with stale keys.
+    if ((msg.globals && typeof msg.globals === "object") || keys.length) {
+      browser.runtime
+        .sendMessage({
+          type: "page-probe-globals",
+          globals: msg.globals && typeof msg.globals === "object" ? msg.globals : {},
+          gtmKeys: keys
+        })
+        .catch(function () {});
     }
     if (msg.datalayer && typeof msg.datalayer === "object") {
       var name = typeof msg.datalayer.name === "string" ? msg.datalayer.name.slice(0, 64) : "dataLayer";
       var entries = Array.isArray(msg.datalayer.entries) ? msg.datalayer.entries.slice(0, 200) : [];
-      browser.runtime.sendMessage({
-        type: "datalayer",
-        datalayer: { name: name, entries: entries }
-      }).catch(function () {});
-    }
-    if (msg.globals && typeof msg.globals === "object") {
-      browser.runtime.sendMessage({ type: "page-probe-globals", globals: msg.globals }).catch(function () {});
+      browser.runtime
+        .sendMessage({
+          type: "datalayer",
+          datalayer: { name: name, entries: entries }
+        })
+        .catch(function () {});
     }
   }
   window.addEventListener("message", onProbeMessage, false);

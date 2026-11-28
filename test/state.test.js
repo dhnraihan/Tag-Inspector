@@ -130,3 +130,19 @@ describe("summary", () => {
     expect(s).toMatchObject({ total: 3, fired: 1, installed: 1, blocked: 1 });
   });
 });
+
+describe("blocked-hit event cap", () => {
+  it("applies the global event cap to network-error events too", () => {
+    let tab = S.newTab();
+    for (let i = 0; i < 1200; i++) {
+      tab = S.applyObservation(tab, {
+        type: "network-error",
+        tag: "meta",
+        url: "https://www.facebook.com/tr/?id=1234567890",
+        error: "NS_ERROR_TRACKING_URI",
+        t: i
+      });
+    }
+    expect(S._totalEvents(tab)).toBeLessThanOrEqual(S.MAX_EVENTS_PER_TAB);
+  });
+});
