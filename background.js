@@ -437,6 +437,12 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
         .forEach(function (k) {
           if (typeof k === "string" && k.length <= 64) map[k] = true;
         });
+      // GTM container keys (GTM-/G-/AW- prefixes) arrive alongside globals.
+      if (Array.isArray(msg.gtmKeys)) {
+        BG.gtmKeys = msg.gtmKeys.filter(function (k) {
+          return typeof k === "string" && k.length <= 64;
+        });
+      }
       var sigKeys = BG.classifyGlobals(map);
       var obsG = { type: "globals", map: map, t: Date.now() };
       BG.applyObs(senderTabId, obsG).then(function () {
@@ -551,31 +557,8 @@ BG.publicSettings = function () {
   };
 };
 
-/* Signature decoder lookup (referenced from signatures data). */
-TI.sigByKey = function (key) {
-  var sigs = TI.signatures;
-  for (var i = 0; i < sigs.length; i++) {
-    if (sigs[i].key === key) return sigs[i];
-  }
-  return null;
-};
+// GTM container keys cache, filled by page-probe-globals messages.
+BG.gtmKeys = BG.gtmKeys || [];
 
-TI.sigDecoder = function (key) {
-  var sig = TI.sigByKey(key);
-  return sig && sig.decoder ? sig.decoder : null;
-};
-
-// Receives MAIN-world dataLayer/GTM key snapshots relayed by content.js.
-// See content/content.js for the message shape contract.
-BG.onProbeMessage = function (msg) {
-  if (!msg || msg.type !== "probe") return;
-  if (msg.gtmKeys && Array.isArray(msg.gtmKeys)) BG.gtmKeys = msg.gtmKeys;
-  if (msg.datalayer) {
-    BG.applyObs(msg.tabId, {
-      type: "datalayer",
-      name: msg.datalayer.name,
-      entries: msg.datalayer.entries,
-      t: Date.now()
-    });
-  }
-};
+// Receives MAIN-world dataLayer snapshots relayed by content.js
+// (message type "datalayer", handled in the runtime.onMessage switch above).

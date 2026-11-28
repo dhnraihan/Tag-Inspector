@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tag Inspector</title>
+    <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="../theme.css" />
+  </head>
+  <body>
+    <div id="toolbar">
+      <button id="pause" data-i18n="pause"></button>
+      <button id="clear" data-i18n="clear"></button>
+      <label class="preserve">
+        <input type="checkbox" id="preserve" />
+        <span data-i18n="preserve"></span>
+      </label>
+      <select id="tag-filter" aria-label="Filter by tag"></select>
+      <select id="status-filter" aria-label="Filter by status">
+        <option value="all" data-i18n="filterAllStatus"></option>
+        <option value="fired">200</option>
+        <option value="error">≥ 400</option>
+        <option value="blocked" data-i18n="statusBlocked"></option>
+      </select>
+      <input type="search" id="text-filter" data-i18n-attr="placeholder:searchPlaceholder" />
+      <span class="spacer"></span>
+      <button id="export" data-i18n="export"></button>
+    </div>
+
+    <div id="no-tab" class="empty hidden" data-i18n="devtoolsNoTab"></div>
+
+    <div id="table-wrap">
+      <table id="req-table" aria-label="Tracking requests">
+        <thead>
+          <tr>
+            <th data-i18n="tabTime"></th>
+            <th data-i18n="tabTag"></th>
+            <th data-i18n="tabEvent"></th>
+            <th data-i18n="tabMethod"></th>
+            <th data-i18n="tabStatus"></th>
+            <th data-i18n="tabSize"></th>
+          </tr>
+        </thead>
+        <tbody id="req-body"></tbody>
+      </table>
+    </div>
+
+    <div id="detail" class="hidden">
+      <h2 data-i18n="detail"></h2>
+      <div id="detail-content"></div>
+      <label class="raw-toggle">
+        <input type="checkbox" id="show-raw" />
+        <span data-i18n="showRaw"></span>
+      </label>
+      <div id="raw-warning" class="raw-warning hidden" data-i18n="rawWarning"></div>
+    </div>
+
+    <script src="../lib/signatures.js"></script>
+    <script src="../lib/match.js"></script>
+    <script src="../lib/state.js"></script>
+    <script src="../lib/redact.js"></script>
+    <script src="../lib/export.js"></script>
+    <script src="../lib/i18n.js"></script>
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

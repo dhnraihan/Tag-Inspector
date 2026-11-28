@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="extName"></title>
+    <link rel="stylesheet" href="options.css" />
+    <link rel="stylesheet" href="../theme.css" />
+  </head>
+  <body>
+    <main>
+      <h1 data-i18n="extName"></h1>
+
+      <section>
+        <h2 data-i18n="enableTags"></h2>
+        <div id="tag-toggles" class="tag-toggles"></div>
+      </section>
+
+      <section>
+        <h2 data-i18n="theme"></h2>
+        <select id="theme">
+          <option value="system" data-i18n="themeSystem"></option>
+          <option value="light" data-i18n="themeLight"></option>
+          <option value="dark" data-i18n="themeDark"></option>
+        </select>
+      </section>
+
+      <section>
+        <h2 data-i18n="language"></h2>
+        <select id="language">
+          <option value="auto" data-i18n="languageAuto"></option>
+          <option value="en" data-i18n="languageEn"></option>
+          <option value="bn" data-i18n="languageBn"></option>
+        </select>
+      </section>
+
+      <section>
+        <h2 data-i18n="badgeMode"></h2>
+        <select id="badge-mode">
+          <option value="count" data-i18n="badgeTagCount"></option>
+          <option value="none" data-i18n="badgeNone"></option>
+        </select>
+      </section>
+
+      <section>
+        <h2 data-i18n="healthChecks"></h2>
+        <label><input type="checkbox" id="health-checks" /> <span data-i18n="healthChecks"></span></label>
+        <label
+          ><span data-i18n="notFiredTimeout"></span>
+          <input type="number" id="not-fired-timeout" min="1" max="60" /></label>
+      </section>
+
+      <section>
+        <h2>Events</h2>
+        <label><span data-i18n="eventCap"></span> <input type="number" id="event-cap" min="50" max="2000" step="50" /></label>
+        <label><span data-i18n="auditHistorySize"></span> <input type="number" id="audit-history" min="5" max="500" /></label>
+      </section>
+
+      <section>
+        <h2 data-i18n="redaction"></h2>
+        <label><input type="checkbox" id="redaction" /> <span data-i18n="redaction"></span></label>
+        <label><input type="checkbox" id="strip-query" /> <span data-i18n="stripQuery"></span></label>
+      </section>
+
+      <section>
+        <h2>Data</h2>
+        <div class="btn-row">
+          <button id="export-settings" data-i18n="exportSettings"></button>
+          <button id="import-settings" data-i18n="importSettings"></button>
+          <input type="file" id="import-file" accept="application/json" class="visually-hidden" />
+          <button id="clear-all" class="danger" data-i18n="clearAllData"></button>
+        </div>
+        <div id="status" role="status" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <script src="../lib/signatures.js"></script>
+    <script src="../lib/i18n.js"></script>
+    <script type="module" src="options.js"></script>
+  </body>
+</html>
