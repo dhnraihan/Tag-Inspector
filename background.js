@@ -43,7 +43,8 @@ BG.settings = {
   healthChecksEnabled: true,
   eventCap: 500,
   auditModeEnabled: false,
-  auditHistorySize: 50
+  auditHistorySize: 50,
+  enabledTags: {}
 };
 BG.registered = false;
 
@@ -95,6 +96,7 @@ BG.updateBadge = function (tabId) {
   BG.readTab(tabId)
     .then(function (tab) {
       var info = TI.state.badgeInfo(tab);
+      if (BG.settings.badgeMode === "none") info.text = "";
       browser.action.setBadgeText({ tabId: tabId, text: info.text });
       browser.action.setBadgeBackgroundColor({ tabId: tabId, color: info.color });
       browser.action.setTitle({ tabId: tabId, title: info.tooltip });
@@ -197,6 +199,7 @@ BG.onBeforeRequest = function (details) {
     // (the static webRequest filter cannot express path regex).
     var rule = m.rule;
     if (rule.path && !rule.path.test(parsed.path)) continue;
+    if (!BG.isTagEnabled(m.sig.key)) continue;
     BG.onNetwork(m.sig.key, { decoder: m.sig.decoder }, details);
   }
 };
@@ -318,7 +321,14 @@ BG.registerWebRequest = function () {
 /* Observations from content scripts / popup rescan                    */
 /* ------------------------------------------------------------------ */
 
+/** Per-tag enable/disable (options page). Disabled tags are not recorded. */
+BG.isTagEnabled = function (key) {
+  var map = BG.settings.enabledTags || {};
+  return map[key] !== false;
+};
+
 BG.applyObs = function (tabId, obs) {
+  if (obs && obs.tag && !BG.isTagEnabled(obs.tag)) return Promise.resolve(null);
   return BG.mutateTab(tabId, function (tab) {
     return TI.state.applyObservation(tab, obs);
   }).then(function (tab) {
@@ -387,6 +397,14 @@ BG.applyEventCap = function () {
   var cap = parseInt(BG.settings.eventCap, 10);
   if (cap > 0) TI.state.MAX_EVENTS_PER_TAB = Math.min(cap, 2000);
 };
+
+// Keep the in-memory copy in sync with the options page (which writes
+// storage.local directly), without racing the initial load.
+browser.storage.onChanged.addListener(function (changes, area) {
+  if (area !== "local" || !changes.settings) return;
+  BG.settings = Object.assign(BG.settings, changes.settings.newValue || {});
+  BG.applyEventCap();
+});
 
 BG.loadSettings = function () {
   return browser.storage.local.get("settings").then(function (data) {
@@ -565,6 +583,13 @@ browser.runtime.onMessage.addListener(function (msg, sender, sendResponse) {
       allowed.forEach(function (k) {
         if (typeof s[k] === typeof BG.settings[k]) next[k] = s[k];
       });
+      if (next.enabledTags && typeof next.enabledTags === "object") {
+        var cleanTags = {};
+        Object.keys(next.enabledTags).forEach(function (k) {
+          if (typeof next.enabledTags[k] === "boolean") cleanTags[k] = next.enabledTags[k];
+        });
+        next.enabledTags = cleanTags;
+      }
       BG.settings = Object.assign(BG.settings, next);
       BG.applyEventCap();
       browser.storage.local.set({ settings: BG.settings }).then(function () {

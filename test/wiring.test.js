@@ -145,7 +145,16 @@ describe("i18n coverage", () => {
     derived.push("source" + s.charAt(0).toUpperCase() + s.slice(1));
   }
 
-  const allKeys = [...new Set([...htmlKeys, ...jsKeys, ...derived])].sort();
+  // Health-check warnings are rendered through the same dictionary.
+  const healthSrc = read("lib/health.js");
+  const healthKeys = [];
+  {
+    const re = /messageKey: "([^"]+)"/g;
+    let m;
+    while ((m = re.exec(healthSrc))) healthKeys.push(m[1]);
+  }
+
+  const allKeys = [...new Set([...htmlKeys, ...jsKeys, ...derived, ...healthKeys])].sort();
 
   it("defines every key used by the UI in English", () => {
     const missing = allKeys.filter((k) => en[k] === undefined);

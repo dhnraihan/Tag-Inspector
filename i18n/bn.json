@@ -108,5 +108,13 @@
   "aboutBlank": "about:blank",
   "statusAll": "সব",
   "openOptions": "অপশনস",
-  "openPanel": "Tag Inspector প্যানেল খুলুন"
+  "openPanel": "Tag Inspector প্যানেল খুলুন",
+  "healthBlockedRequest": "এই ট্যাগের অনুরোধ ব্লক করা হয়েছে (ট্র্যাকিং সুরক্ষা বা কনটেন্ট ব্লকার)।",
+  "healthNotFired": "ইনস্টল হয়েছে, কিন্তু নির্ধারিত সময়ে কোনো ট্র্যাকিং হিট দেখা যায়নি (সম্মতি, ব্লকার বা ভুল কনফিগারেশন)।",
+  "healthDuplicatePageview": "২ সেকেন্ডের মধ্যে একাধিক পেজ-ভিউ — ডাবল ইনিশিয়ালাইজেশন যাচাই করুন।",
+  "healthMultiMechanism": "একাধিক পদ্ধতিতে শনাক্ত হয়েছে — ডাবল লোডিং যাচাই করুন।",
+  "healthLegacyUa": "পুরনো Universal Analytics বন্ধ হয়েছে এবং এখন কোনো ডেটা সংগ্রহ করে না।",
+  "healthConsentDenied": "Consent Mode সংকেত অনুযায়ী স্টোরেজ অনুমোদিত নয়।",
+  "healthMultiGtm": "এই পেজে একাধিক GTM কন্টেইনার সক্রিয় আছে।",
+  "healthMultiId": "এই ট্যাগের একাধিক আইডি শুরু হয়েছে।"
 }

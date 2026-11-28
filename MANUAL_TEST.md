@@ -109,8 +109,11 @@ Run `npm run start` (web-ext run, launches a fresh Firefox profile) and
 ## 13. Options
 
 - [ ] Disable a tag (e.g. Hotjar) → after reload it no longer appears
+- [ ] Disable a tag and fire its beacon without reloading the extension →
+      nothing new is recorded (settings are synced live from storage)
 - [ ] Theme dark / light / system all render correctly (check both schemes)
 - [ ] Language বাংলা → popup UI switches to Bangla; English back to auto
+- [ ] In Bangla, health-check warnings are translated too (not raw keys)
 - [ ] Badge mode "Hidden" → badge text empty
 - [ ] Not-fired timeout 1 s → more "installed but not fired" warnings on slow
       pages (expected)

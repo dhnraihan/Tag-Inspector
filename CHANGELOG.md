@@ -24,5 +24,6 @@ Format based on Keep a Changelog; versioning is SemVer.
   timeouts/caps, redaction settings, settings export/import, clear-all-data.
 - Privacy hardening: 100% local, strict CSP, no innerHTML (ESLint-enforced),
   untrusted-input validation, default redaction, URL query/fragment stripping.
-- Vitest unit suite (77 tests), fixture page + local fixture server, manual
+- Vitest unit suite (107 tests: signatures, state, redaction, health, wiring,
+  AMO policy), fixture page + local fixture server, manual
   test checklist, AMO submission notes.

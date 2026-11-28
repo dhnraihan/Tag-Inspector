@@ -32,9 +32,34 @@ Records non-obvious implementation decisions and open items.
   manifest name/description and `default_locale: "en"`.
 - **D9 — dataLayer custom name:** probe reads `?l=<name>` from any
   `gtm.js` loader URL on the page (spec's custom dataLayer name support).
-- **D10 — Event page vs onMessage listener re-registration:** Firefox MV3
-  event pages re-run top-level code on wake; webRequest listeners re-register
-  on `onInstalled`, `onStartup`, and first evaluation.
+- **D10 — Listener registration is idempotent:** Firefox MV3 event pages
+  re-run top-level code on wake, and `onInstalled`/`onStartup` can fire in the
+  same lifecycle as that first evaluation. `registerWebRequest()` therefore
+  guards on `BG.registered`; without the guard every request would be
+  recorded two or three times.
+- **D14 — Shared libs are declared, not imported:** `background.scripts`
+  lists `lib/*.js` before `background.js`, so load order is part of the
+  manifest instead of relying on `importScripts` (Firefox-only).
+  `background.js` keeps a `typeof TI === "undefined"` fallback so it still
+  works when launched without the packaged manifest. Content scripts load
+  only the libs they use (`signatures.js`, `match.js`) to keep injection
+  small.
+- **D15 — Page identity comes from the network layer:** the `main_frame`
+  `onBeforeRequest` reset writes a `page-info` observation (redacted URL +
+  hostname). Popup header, Site Audit Mode keys and health checks all read
+  it, so it must not be left to the content script (which does not run on
+  every page type).
+- **D17 — Settings are read through one sync point:** the options page writes
+  `storage.local.settings` directly (so it works without the event page), and
+  the background mirrors that key via `storage.onChanged` into `BG.settings`.
+  Per-tag `enabledTags` is enforced at the detection edge
+  (`BG.isTagEnabled` in `applyObs` and in the network loop), so disabling a
+  tag stops recording immediately instead of only hiding it.
+- **D16 — dataLayer transport:** the MAIN-world probe serializes the
+  dataLayer (last 200 entries, depth 4, 200 chars) and posts it; the
+  isolated script forwards it as a `datalayer` message and the background
+  stores it in tab state via the normal observation path, so it is capped
+  and redacted like every other value.
 - **D11 — Audit Mode storage:** per-origin keys `audit:<hostname>` in
   `storage.local`, pages capped (default 50, oldest evicted). Opt-in per tab.
 - **D12 — Redaction cannot be fully disabled for `ud[*]`:** Meta advanced

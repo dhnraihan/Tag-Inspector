@@ -108,5 +108,13 @@
   "aboutBlank": "about:blank",
   "statusAll": "All",
   "openOptions": "Options",
-  "openPanel": "Open the Tag Inspector panel"
+  "openPanel": "Open the Tag Inspector panel",
+  "healthBlockedRequest": "Requests for this tag were blocked (tracking protection or a content blocker).",
+  "healthNotFired": "Installed, but no tracking hit was seen in time (consent, blocker, or invalid configuration).",
+  "healthDuplicatePageview": "Duplicate page-view events within 2 s — check for double initialisation.",
+  "healthMultiMechanism": "Detected through several mechanisms — check for double loading.",
+  "healthLegacyUa": "Legacy Universal Analytics is deprecated and no longer collects data.",
+  "healthConsentDenied": "The Consent Mode signal reports denied storage.",
+  "healthMultiGtm": "Several GTM containers are active on this page.",
+  "healthMultiId": "More than one ID was initialised for this tag."
 }

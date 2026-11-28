@@ -64,6 +64,13 @@ npm run format         # prettier
 
 All scripts are plain Node/web-ext invocations — no bash required.
 
+`npm test` runs six suites: the pure libs (`signatures`, `state`, `redact`,
+`health`), a
+**wiring** suite (manifest and page script loading, i18n key coverage) and a
+**policy** suite (no `innerHTML`, no `eval`, no network APIs).
+`vitest.config.mjs` sets `resolve.preserveSymlinks` so the runner never shells
+out to `net use` on Windows; no test needs a browser.
+
 ### Manual testing quickstart
 
 1. `npm run start` (web-ext run)

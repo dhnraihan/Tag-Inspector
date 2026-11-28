@@ -223,7 +223,7 @@ function card(key, t, s, cat) {
     w.className = "warnings";
     t.warnings.slice(0, 4).forEach((warn) => {
       const li = document.createElement("li");
-      li.textContent = warn;
+      li.textContent = TI.i18n.t(warn, warn);
       w.appendChild(li);
     });
     if (t.warnings.length > 4) {
